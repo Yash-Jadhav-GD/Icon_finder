@@ -25,30 +25,37 @@ function cosineSimilarity(vecA: Float32Array, vecB: Float32Array) {
     return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
 }
 
+let initPromise: Promise<void> | null = null;
+
 export async function initSemanticSearch() {
     if (extractor && vectors) return; // Already loaded
 
-    try {
-        const fetchVec = fetch('assets/icon-vectors.bin').then(r => {
-            if (!r.ok) throw new Error("Failed to load icon vectors");
-            return r.arrayBuffer();
-        });
+    if (!initPromise) {
+        initPromise = (async () => {
+            try {
+                const fetchVec = fetch('assets/icon-vectors.bin').then(r => {
+                    if (!r.ok) throw new Error("Failed to load icon vectors");
+                    return r.arrayBuffer();
+                });
 
-        // Parallelize fetching vectors and loading model
-        const [vecBuffer, ext] = await Promise.all([
-            fetchVec,
-            pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', {
-                quantized: true,
-                // These models must exist in assets/models/Xenova/all-MiniLM-L6-v2/
-            })
-        ]);
+                // Parallelize fetching vectors and loading model
+                const [vecBuffer, ext] = await Promise.all([
+                    fetchVec,
+                    pipeline('feature-extraction', 'Xenova/all-MiniLM-L6-v2', {
+                        quantized: true,
+                    })
+                ]);
 
-        vectors = new Float32Array(vecBuffer);
-        extractor = ext;
-    } catch (e) {
-        console.error("Failed to initialize semantic search:", e);
-        throw e;
+                vectors = new Float32Array(vecBuffer);
+                extractor = ext;
+            } catch (e) {
+                console.error("Failed to initialize semantic search:", e);
+                initPromise = null;
+                throw e;
+            }
+        })();
     }
+    return initPromise;
 }
 
 
@@ -65,6 +72,7 @@ function isGibberishWord(word: string): boolean {
 }
 
 export async function executeSemanticSearch(text: string, allIcons: IconData[], topN: number = 10): Promise<IconData[]> {
+    await initSemanticSearch();
     if (!extractor || !vectors) {
         throw new Error("Semantic search not initialized");
     }
