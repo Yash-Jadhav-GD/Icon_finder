@@ -1,0 +1,73 @@
+﻿import { pipeline, env } from '@xenova/transformers';
+import { IconData } from './types';
+
+// Strict local-only setup for privacy/offline execution
+env.allowLocalModels = true;
+env.allowRemoteModels = false;
+env.localModelPath = './assets/models'; // Need to bundle model here
+// Also tell transformers.js where to find the wasm files
+env.backends.onnx.wasm.wasmPaths = './assets/';
+
+let extractor: any = null;
+let vectors: Float32Array | null = null;
+const DIMENSIONS = 384;
+
+function cosineSimilarity(vecA: Float32Array, vecB: Float32Array) {
+    let dotProduct = 0;
+    let normA = 0;
+    let normB = 0;
+    for (let i = 0; i < vecA.length; i++) {
+        dotProduct += vecA[i] * vecB[i];
+        normA += vecA[i] * vecA[i];
+        normB += vecB[i] * vecB[i];
+    }
+    if (normA === 0 || normB === 0) return 0;
+    return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
+}
+
+export async function initSemanticSearch() {
+    if (extractor && vectors) return; // Already loaded
+
+    try {
+        const fetchVec = fetch('assets/icon-vectors.bin').then(r => {
+            if (!r.ok) throw new Error("Failed to load icon vectors");
+            return r.arrayBuffer();
+        });
+
+        // Parallelize fetching vectors and loading model
+        const [vecBuffer, ext] = await Promise.all([
+            fetchVec,
+            pipeline('feature-extraction', 'Xenova/does-not-exist-error', {
+                quantized: true,
+                // These models must exist in assets/models/Xenova/all-MiniLM-L6-v2/
+            })
+        ]);
+
+        vectors = new Float32Array(vecBuffer);
+        extractor = ext;
+    } catch (e) {
+        console.error("Failed to initialize semantic search:", e);
+        throw e;
+    }
+}
+
+export async function executeSemanticSearch(text: string, allIcons: IconData[], topN: number = 10): Promise<IconData[]> {
+    if (!extractor || !vectors) {
+        throw new Error("Semantic search not initialized");
+    }
+
+    if (!text || text.trim() === '') return [];
+
+    const output = await extractor(text, { pooling: 'mean', normalize: true });
+    const queryVector = new Float32Array(output.data);
+
+    const results = [];
+    for (let i = 0; i < allIcons.length; i++) {
+        const iconVector = vectors.subarray(i * DIMENSIONS, (i + 1) * DIMENSIONS);
+        const score = cosineSimilarity(queryVector, iconVector);
+        results.push({ icon: allIcons[i], score });
+    }
+
+    results.sort((a, b) => b.score - a.score);
+    return results.slice(0, topN).map(r => r.icon);
+}
