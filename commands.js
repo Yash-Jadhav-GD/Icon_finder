@@ -1,0 +1,1 @@
+!function(){"use strict";Office.onReady(function(){}),Office.actions.associate("action",function(c){c.completed()})}();
