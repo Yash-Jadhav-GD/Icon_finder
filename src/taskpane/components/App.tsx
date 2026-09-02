@@ -198,22 +198,22 @@ const App: React.FC<AppProps> = (_props) => {
           if (semanticReady) {
               // Extract just GEP icons for semantic search
               const gepIcons = allIcons.filter(icon => !icon.source || icon.source !== 'external');
-              matchedIcons = await executeSemanticSearch(fullText, gepIcons, 10);
+              matchedIcons = await executeSemanticSearch(fullText, gepIcons, 50);
           } else {
               // Keyword fallback (truncated logic from before)
               const cleanText = fullText.substring(0, 50).toLowerCase();
               const searchTerms = cleanText.split(/\s+/).filter((t: string) => t.length > 3 || t === 'ai');
               if (searchTerms.length > 0) {
-                  matchedIcons = executeSearch(searchTerms.join(" "), (res: any) => !res.source || res.source !== 'external').slice(0, 10);
+                  matchedIcons = executeSearch(searchTerms.join(" "), (res: any) => !res.source || res.source !== 'external').slice(0, 50);
               }
           }
           
           newSuggestions.push({
               shapeId: shape.shapeId,
               text: fullText.substring(0, 60) + (fullText.length > 60 ? '...' : ''), // Display truncated
-              topIcons: matchedIcons,
-              selectedIcon: matchedIcons.length > 0 ? matchedIcons[0] : null,
-              allMatchedIcons: matchedIcons,
+              topIcons: matchedIcons.slice(0, 10),
+                selectedIcon: matchedIcons.length > 0 ? matchedIcons[0] : null,
+                allMatchedIcons: matchedIcons,
               pageIndex: 0
           });
       }
