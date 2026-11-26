@@ -75,7 +75,7 @@ const App: React.FC<AppProps> = (_props) => {
 
   useEffect(() => {
     // Secret version number for developer
-    console.log("GEP Icon Finder Version: v3.2.0-Alpha (Phase 4 Engine)");
+    console.log("GEP Icon Finder Version: v3.3.0-v2 (Hybrid Search)");
     fetchIcons();
   }, []); // Run once on mount
 
@@ -363,7 +363,7 @@ const App: React.FC<AppProps> = (_props) => {
   }
 
   return (
-    <div className={styles.root} data-version="v3.2.0-Alpha">
+    <div className={styles.root} data-version="v3.3.0-v2">
       <Text size={500} weight="semibold" style={{ marginBottom: "2px" }}>GEP Icon Library</Text>
       <Text size={200} style={{ color: "#a0aeb2", marginTop: "-14px", marginBottom: "8px" }}>Developed and managed by SD Design Team</Text>
       
