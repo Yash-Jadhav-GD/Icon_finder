@@ -4,10 +4,10 @@ import { Input, Spinner, TabList, Tab, Text, Card, Tooltip, Button } from "@flue
 import { Search24Regular, Wand24Regular, Info16Regular, ArrowClockwise16Regular } from "@fluentui/react-icons";
 import MiniSearch from "minisearch";
 import { stemmer } from "stemmer";
-import SYNONYM_CLUSTERS from "../synonyms.json";
 import { IconData, SuggestionState, AppProps, ShapeData } from "./types";
 import { useStyles } from "./App.styles";
-import { initSemanticSearch, executeSemanticSearch } from "./semantic-search";
+import { initSemanticSearch, executeSemanticSearch, executeScoredSemanticSearch, ScoredIcon } from "./semantic-search";
+import { executeHybridKeywordSearch, mergeHybridResults } from "./hybrid-search";
 
 
 const App: React.FC<AppProps> = (_props) => {
@@ -34,14 +34,14 @@ const App: React.FC<AppProps> = (_props) => {
       setTimeout(() => {
         const searcher = new MiniSearch({
           idField: 'file',
-          fields: ['label', 'tags'], 
-          storeFields: ['id', 'file', 'label', 'tags', 'source'], 
+          fields: ['label', 'aliases', 'tags'], 
+          storeFields: ['id', 'file', 'label', 'aliases', 'tags', 'source'], 
           processTerm: (term) => stemmer(term.toLowerCase()), 
           searchOptions: {
-            boost: { label: 3, tags: 1 },
-            weights: { fuzzy: 0.5, prefix: 0.8 },
-            fuzzy: (term: string) => term.length > 3 ? 0.2 : false,
-            prefix: (term: string) => term.length > 3,
+            boost: { label: 6, aliases: 3.5, tags: 2 },
+            weights: { fuzzy: 0.4, prefix: 0.85 },
+            fuzzy: (term: string) => term.length >= 5 ? 0.15 : false,
+            prefix: (term: string) => term.length >= 3,
             processTerm: (term: string) => stemmer(term.toLowerCase())
           }
         });
@@ -111,63 +111,7 @@ const App: React.FC<AppProps> = (_props) => {
 
   
   const executeSearch = (rawQuery: string, customFilter?: (result: any) => boolean): IconData[] => {
-      if (!miniSearch) return [];
-      try {
-          const parsedQuery = rawQuery.toLowerCase().trim().replace('artificial intelligence', 'ai');
-          const searchTerms = parsedQuery.split(/\s+/).filter(t => t.length > 0);
-          
-          if (searchTerms.length === 0) return [];
-
-          const queryObjects = searchTerms.map(term => {
-              let expandedTerms = [term];
-              if (term === 'ai') {
-                  expandedTerms = ['ai', 'robot', 'bot', 'chatbot', 'chip', 'microchip', 'artificial', 'intelligence', '5g', 'brain'];
-              } else {
-                  for (const cluster of SYNONYM_CLUSTERS) {
-                      // Fix 1-char expansion bug: add term.length >= 3 guard for startsWith
-                      if (cluster.some(alias => alias === term || (alias.startsWith(term) && term.length >= 3))) {
-                          expandedTerms = Array.from(new Set(expandedTerms.concat(cluster)));
-                      }
-                  }
-              }
-              return {
-                  combineWith: 'OR',
-                  queries: expandedTerms
-              };
-          });
-
-          const results = miniSearch.search({
-              combineWith: 'AND',
-              queries: queryObjects as any,
-              filter: customFilter || ((result) => sourceFilter === 'both' || result.source === sourceFilter)
-          });
-
-          // Dedup results based on label+tag signature
-          const seenSignatures = new Set<string>();
-          const dedupedResults: typeof results = [];
-          for (const res of results) {
-              const sig = `${res.label}||${(res.tags || []).join(',')}`;
-              if (!seenSignatures.has(sig)) {
-                  seenSignatures.add(sig);
-                  dedupedResults.push(res);
-              }
-          }
-
-          // Return items casting to IconData
-          return dedupedResults.map(r => {
-              const res = r as any;
-              return {
-                  id: res.id,
-                  file: res.file,
-                  label: res.label,
-                  tags: res.tags,
-                  source: res.source
-              } as IconData;
-          });
-      } catch (e) {
-          console.warn("Search engine error for query:", rawQuery, e);
-          return [];
-      }
+      return executeHybridKeywordSearch(rawQuery, miniSearch, sourceFilter, customFilter).map(m => m.icon);
   };
 
   const processSelection = async (shapes: ShapeData[]) => {
@@ -341,7 +285,7 @@ const App: React.FC<AppProps> = (_props) => {
 
   
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [semanticIcons, setSemanticIcons] = useState<IconData[]>([]);
+  const [semanticIcons, setSemanticIcons] = useState<ScoredIcon[]>([]);
 
   // Silent background load of semantic model
   useEffect(() => {
@@ -362,7 +306,7 @@ const App: React.FC<AppProps> = (_props) => {
       }
       
       let isActive = true;
-      executeSemanticSearch(debouncedQuery, allIcons, 50)
+      executeScoredSemanticSearch(debouncedQuery, allIcons, 50, 0.28)
           .then(res => {
               if (isActive) setSemanticIcons(res);
           })
@@ -376,24 +320,12 @@ const App: React.FC<AppProps> = (_props) => {
   const filteredIcons = useMemo(() => {
     if (!allIcons.length) return [];
 
-    let filtered = [];
+    let filtered: IconData[] = [];
     if (query.trim() === "") {
         filtered = [...allIcons];
     } else {
-        // Keyword exact/prefix matches first
-        const keywordResults = executeSearch(query);
-        
-        // Merge semantic results (deduplicating)
-        const seen = new Set(keywordResults.map(i => i.id));
-        const combined = [...keywordResults];
-        
-        for (const sIcon of semanticIcons) {
-            if (!seen.has(sIcon.id)) {
-                seen.add(sIcon.id);
-                combined.push(sIcon);
-            }
-        }
-        filtered = combined;
+        const keywordMatches = executeHybridKeywordSearch(query, miniSearch, sourceFilter);
+        filtered = mergeHybridResults(keywordMatches, semanticIcons, sourceFilter);
     }
 
     // Apply source filter

@@ -3,6 +3,8 @@ export interface IconData {
     file: string;
     label: string;
     tags: string[];
+    aliases?: string[];
+    category?: string;
     source?: string;
     svgBase64?: string;
 }

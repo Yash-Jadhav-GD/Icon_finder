@@ -21,3 +21,6 @@ Thumbs.db
 
 # Source maps (don't ship to production)
 *.map
+
+# Local visual audit workspace
+local_audit/

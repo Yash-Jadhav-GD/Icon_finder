@@ -1,0 +1,210 @@
+import MiniSearch from "minisearch";
+import { stemmer } from "stemmer";
+import SYNONYM_CLUSTERS from "../synonyms.json";
+import { IconData } from "./types";
+import { ScoredIcon, isGibberishWord } from "./semantic-search";
+
+export interface KeywordMatch {
+    icon: IconData;
+    score: number;
+    isDirectMatch: boolean;
+}
+
+// Pre-stem synonym clusters once so singular/plural queries ("Document" vs "Documents")
+// match and expand identically.
+const STEMMED_CLUSTERS: { raw: string[]; stems: Set<string> }[] = SYNONYM_CLUSTERS.map(cluster => ({
+    raw: cluster,
+    stems: new Set(cluster.map(term => stemmer(term.toLowerCase()))),
+}));
+
+function toIconData(res: any): IconData {
+    return {
+        id: res.id,
+        file: res.file,
+        label: res.label,
+        tags: res.tags,
+        aliases: res.aliases,
+        source: res.source,
+    };
+}
+
+function normalizeQueryTokens(rawQuery: string): string[] {
+    const cleaned = rawQuery
+        .toLowerCase()
+        .trim()
+        .replace(/artificial intelligence/g, "ai")
+        .replace(/[^a-z0-9\s-]/g, " ");
+    return cleaned
+        .split(/\s+/)
+        .filter(t => t.length > 0 && !isGibberishWord(t));
+}
+
+function passesSourceFilter(icon: { source?: string }, sourceFilter: string): boolean {
+    if (sourceFilter === "gep") return !icon.source || icon.source !== "external";
+    if (sourceFilter === "external") return icon.source === "external";
+    return true;
+}
+
+/**
+ * Two-pass keyword search:
+ *   Pass 1 (Direct/Stemmed Literal): exact/stemmed user terms with high precision.
+ *   Pass 2 (Controlled Synonym Expansion): tight synonym clusters with a 0.40x penalty,
+ *   ensuring synonym matches never outrank icons literally matching the user's query.
+ */
+export function executeHybridKeywordSearch(
+    rawQuery: string,
+    miniSearch: MiniSearch | null,
+    sourceFilter: string = "both",
+    customFilter?: (result: any) => boolean
+): KeywordMatch[] {
+    if (!miniSearch) return [];
+    const searchTerms = normalizeQueryTokens(rawQuery);
+    if (searchTerms.length === 0) return [];
+
+    const filterFn = customFilter || ((result: any) => passesSourceFilter(result, sourceFilter));
+
+    // Pass 1: Direct literal & stemmed match (no synonym expansion)
+    let directResults: any[] = [];
+    try {
+        directResults = miniSearch.search(searchTerms.join(" "), {
+            combineWith: "AND",
+            boost: { label: 6, aliases: 3.5, tags: 2 },
+            fuzzy: (term: string) => (term.length >= 5 ? 0.15 : false),
+            prefix: (term: string) => term.length >= 3,
+            filter: filterFn,
+        });
+    } catch {
+        directResults = [];
+    }
+
+    // Pass 2: Controlled synonym expansion using stemmed terms (so "document" == "documents")
+    let synonymResults: any[] = [];
+    try {
+        const queryObjects = searchTerms.map(term => {
+            const termStem = stemmer(term);
+            let expandedTerms = [term];
+
+            if (term === "ai") {
+                expandedTerms = ["ai", "robot", "bot", "chatbot", "assistant", "automation"];
+            } else {
+                for (const cluster of STEMMED_CLUSTERS) {
+                    if (cluster.stems.has(termStem) || cluster.raw.includes(term)) {
+                        expandedTerms = Array.from(new Set(expandedTerms.concat(cluster.raw)));
+                    }
+                }
+            }
+            return {
+                combineWith: "OR",
+                queries: expandedTerms,
+            };
+        });
+
+        // Only run Pass 2 if any term actually expanded
+        if (queryObjects.some(q => q.queries.length > 1)) {
+            synonymResults = miniSearch.search({
+                combineWith: "AND",
+                queries: queryObjects as any,
+                boost: { label: 4, aliases: 2.5, tags: 1.5 },
+                fuzzy: false,
+                prefix: (term: string) => term.length >= 4,
+                filter: filterFn,
+            });
+        }
+    } catch {
+        synonymResults = [];
+    }
+
+    const maxDirect = directResults.length > 0 ? Math.max(...directResults.map(r => r.score)) : 1;
+    const maxSyn = synonymResults.length > 0 ? Math.max(...synonymResults.map(r => r.score)) : 1;
+
+    const merged = new Map<string, KeywordMatch>();
+    const stemmedQuery = searchTerms.map(t => stemmer(t));
+
+    for (const res of directResults) {
+        let normScore = res.score / maxDirect;
+        // Bonus if every query stem appears directly in the icon's label
+        const labelStems = (res.label || "")
+            .toLowerCase()
+            .split(/\s+/)
+            .map((w: string) => stemmer(w));
+        const allInLabel = stemmedQuery.every(qs => labelStems.some((ls: string) => ls === qs || ls.startsWith(qs)));
+        if (allInLabel) {
+            normScore += 0.45;
+        }
+        merged.set(res.file, {
+            icon: toIconData(res),
+            score: normScore,
+            isDirectMatch: true,
+        });
+    }
+
+    for (const res of synonymResults) {
+        const synScore = (res.score / maxSyn) * 0.40;
+        const existing = merged.get(res.file);
+        if (existing) {
+            existing.score += synScore * 0.15;
+        } else {
+            merged.set(res.file, {
+                icon: toIconData(res),
+                score: synScore,
+                isDirectMatch: false,
+            });
+        }
+    }
+
+    const sorted = Array.from(merged.values()).sort((a, b) => b.score - a.score);
+
+    // Deduplicate identical label+tag signatures while keeping highest-scoring icon
+    const seenSig = new Set<string>();
+    const deduped: KeywordMatch[] = [];
+    for (const item of sorted) {
+        const sig = `${item.icon.label}||${(item.icon.tags || []).join(",")}`;
+        if (!seenSig.has(sig)) {
+            seenSig.add(sig);
+            deduped.push(item);
+        }
+    }
+    return deduped;
+}
+
+/**
+ * Fuse keyword matches (direct + synonym) with scored semantic matches.
+ * Direct literal matches always rank first, strong semantic matches outrank
+ * weak synonym-only hits, and GEP Minimal icons receive a subtle tie-breaker boost
+ * when sourceFilter === 'both'.
+ */
+export function mergeHybridResults(
+    keywordMatches: KeywordMatch[],
+    semanticMatches: ScoredIcon[],
+    sourceFilter: string = "both"
+): IconData[] {
+    const fused = new Map<string, { icon: IconData; totalScore: number }>();
+
+    for (const kw of keywordMatches) {
+        if (!passesSourceFilter(kw.icon, sourceFilter)) continue;
+        const baseWeight = kw.isDirectMatch ? 1.0 : 0.45;
+        const gepBoost = !kw.icon.source || kw.icon.source !== "external" ? 0.05 : 0;
+        fused.set(kw.icon.file, {
+            icon: kw.icon,
+            totalScore: kw.score * baseWeight + gepBoost,
+        });
+    }
+
+    for (const sem of semanticMatches) {
+        if (!passesSourceFilter(sem.icon, sourceFilter)) continue;
+        const gepBoost = !sem.icon.source || sem.icon.source !== "external" ? 0.05 : 0;
+        const existing = fused.get(sem.icon.file);
+        if (existing) {
+            existing.totalScore += sem.score * 0.75;
+        } else {
+            fused.set(sem.icon.file, {
+                icon: sem.icon,
+                totalScore: sem.score * 0.85 + gepBoost,
+            });
+        }
+    }
+
+    return Array.from(fused.values())
+        .sort((a, b) => b.totalScore - a.totalScore)
+        .map(entry => entry.icon);
+}

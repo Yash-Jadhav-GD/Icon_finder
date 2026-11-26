@@ -12,6 +12,11 @@ let extractor: any = null;
 let vectors: Float32Array | null = null;
 const DIMENSIONS = 384;
 
+export interface ScoredIcon {
+    icon: IconData;
+    score: number;
+}
+
 function cosineSimilarity(vecA: Float32Array, vecB: Float32Array) {
     let dotProduct = 0;
     let normA = 0;
@@ -58,8 +63,7 @@ export async function initSemanticSearch() {
     return initPromise;
 }
 
-
-function isGibberishWord(word: string): boolean {
+export function isGibberishWord(word: string): boolean {
     if (word.length < 3) return false;
     if (word.length > 4 && !/[aeiouy]/i.test(word)) return true;
     if (/[bcdfghjklmnpqrstvwxz]{5,}/i.test(word)) return true;
@@ -71,14 +75,23 @@ function isGibberishWord(word: string): boolean {
     return false;
 }
 
-export async function executeSemanticSearch(text: string, allIcons: IconData[], topN: number = 10): Promise<IconData[]> {
+/**
+ * Execute semantic search and return scored matches filtered by minimum
+ * cosine similarity so low-relevance tail icons do not pollute results.
+ */
+export async function executeScoredSemanticSearch(
+    text: string,
+    allIcons: IconData[],
+    topN: number = 50,
+    minScore: number = 0.28
+): Promise<ScoredIcon[]> {
     await initSemanticSearch();
     if (!extractor || !vectors) {
         throw new Error("Semantic search not initialized");
     }
 
     if (!text || text.trim() === '') return [];
-    
+
     // Filter out gibberish words from the query
     const cleanText = text.split(/\s+/).filter(w => !isGibberishWord(w)).join(' ').trim();
     if (cleanText === '') return [];
@@ -86,13 +99,24 @@ export async function executeSemanticSearch(text: string, allIcons: IconData[], 
     const output = await extractor(cleanText, { pooling: 'mean', normalize: true });
     const queryVector = new Float32Array(output.data);
 
-    const results = [];
+    const results: ScoredIcon[] = [];
     for (let i = 0; i < allIcons.length; i++) {
         const iconVector = vectors.subarray(i * DIMENSIONS, (i + 1) * DIMENSIONS);
         const score = cosineSimilarity(queryVector, iconVector);
-        results.push({ icon: allIcons[i], score });
+        if (score >= minScore) {
+            results.push({ icon: allIcons[i], score });
+        }
     }
 
     results.sort((a, b) => b.score - a.score);
-    return results.slice(0, topN).map(r => r.icon);
+    if (results.length === 0) return [];
+
+    // Dynamic relative cutoff prevents low-similarity tail noise when top hit is strong
+    const dynamicCutoff = Math.max(minScore, results[0].score * 0.60);
+    return results.filter(r => r.score >= dynamicCutoff).slice(0, topN);
+}
+
+export async function executeSemanticSearch(text: string, allIcons: IconData[], topN: number = 10): Promise<IconData[]> {
+    const scored = await executeScoredSemanticSearch(text, allIcons, topN, 0.22);
+    return scored.map(r => r.icon);
 }
