@@ -111,8 +111,8 @@ export async function executeScoredSemanticSearch(
     results.sort((a, b) => b.score - a.score);
     if (results.length === 0) return [];
 
-    // Dynamic relative cutoff prevents low-similarity tail noise when top hit is strong
-    const dynamicCutoff = Math.max(minScore, results[0].score * 0.60);
+    // Dynamic relative cutoff keeps closest related matches while filtering low-similarity noise
+    const dynamicCutoff = Math.max(minScore, results[0].score * 0.45);
     return results.filter(r => r.score >= dynamicCutoff).slice(0, topN);
 }
 

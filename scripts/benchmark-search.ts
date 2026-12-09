@@ -57,12 +57,12 @@ async function main() {
             for (let i = 0; i < allIcons.length; i++) {
                 const iconVec = vectors.subarray(i * DIMENSIONS, (i + 1) * DIMENSIONS);
                 const score = cosineSimilarity(qVec, iconVec);
-                if (score >= 0.28) sem.push({ icon: allIcons[i], score });
+                if (score >= 0.22) sem.push({ icon: allIcons[i], score });
             }
             sem.sort((a, b) => b.score - a.score);
             if (sem.length > 0) {
-                const cutoff = Math.max(0.28, sem[0].score * 0.60);
-                sem = sem.filter(r => r.score >= cutoff).slice(0, 50);
+                const cutoff = Math.max(0.22, sem[0].score * 0.45);
+                sem = sem.filter(r => r.score >= cutoff).slice(0, 150);
             }
         }
         return mergeHybridResults(kw, sem, sourceFilter);

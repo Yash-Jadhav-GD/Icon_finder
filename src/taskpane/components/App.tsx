@@ -306,7 +306,7 @@ const App: React.FC<AppProps> = (_props) => {
       }
       
       let isActive = true;
-      executeScoredSemanticSearch(debouncedQuery, allIcons, 50, 0.28)
+      executeScoredSemanticSearch(debouncedQuery, allIcons, 150, 0.22)
           .then(res => {
               if (isActive) setSemanticIcons(res);
           })

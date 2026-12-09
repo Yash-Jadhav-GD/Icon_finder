@@ -114,22 +114,38 @@ export function executeHybridKeywordSearch(
         synonymResults = [];
     }
 
+    // Pass 3: For multi-word queries, include partial OR matches in Tier 2 ("closest")
+    let partialResults: any[] = [];
+    if (searchTerms.length >= 2) {
+        try {
+            partialResults = miniSearch.search(searchTerms.join(" "), {
+                combineWith: "OR",
+                boost: { label: 4, aliases: 2.5, tags: 1.5 },
+                fuzzy: false,
+                prefix: (term: string) => term.length >= 3,
+                filter: filterFn,
+            });
+        } catch {
+            partialResults = [];
+        }
+    }
+
     const maxDirect = directResults.length > 0 ? Math.max(...directResults.map(r => r.score)) : 1;
     const maxSyn = synonymResults.length > 0 ? Math.max(...synonymResults.map(r => r.score)) : 1;
+    const maxPart = partialResults.length > 0 ? Math.max(...partialResults.map(r => r.score)) : 1;
 
     const merged = new Map<string, KeywordMatch>();
     const stemmedQuery = searchTerms.map(t => stemmer(t));
 
     for (const res of directResults) {
         let normScore = res.score / maxDirect;
-        // Bonus if every query stem appears directly in the icon's label
         const labelStems = (res.label || "")
             .toLowerCase()
             .split(/\s+/)
             .map((w: string) => stemmer(w));
         const allInLabel = stemmedQuery.every(qs => labelStems.some((ls: string) => ls === qs || ls.startsWith(qs)));
         if (allInLabel) {
-            normScore += 0.45;
+            normScore += 0.55;
         }
         merged.set(res.file, {
             icon: toIconData(res),
@@ -139,7 +155,7 @@ export function executeHybridKeywordSearch(
     }
 
     for (const res of synonymResults) {
-        const synScore = (res.score / maxSyn) * 0.40;
+        const synScore = (res.score / maxSyn) * 0.55;
         const existing = merged.get(res.file);
         if (existing) {
             existing.score += synScore * 0.15;
@@ -147,6 +163,20 @@ export function executeHybridKeywordSearch(
             merged.set(res.file, {
                 icon: toIconData(res),
                 score: synScore,
+                isDirectMatch: false,
+            });
+        }
+    }
+
+    for (const res of partialResults) {
+        const partScore = (res.score / maxPart) * 0.45;
+        const existing = merged.get(res.file);
+        if (existing && !existing.isDirectMatch) {
+            existing.score = Math.max(existing.score, partScore);
+        } else if (!existing) {
+            merged.set(res.file, {
+                icon: toIconData(res),
+                score: partScore,
                 isDirectMatch: false,
             });
         }
@@ -168,10 +198,10 @@ export function executeHybridKeywordSearch(
 }
 
 /**
- * Fuse keyword matches (direct + synonym) with scored semantic matches.
- * Direct literal matches always rank first, strong semantic matches outrank
- * weak synonym-only hits, and GEP Minimal icons receive a subtle tie-breaker boost
- * when sourceFilter === 'both'.
+ * Fuse keyword matches and semantic matches in two strict relevance tiers:
+ *   Tier 1 (Most Relevant): Direct literal/stemmed keyword matches (+ semantic boost).
+ *   Tier 2 (Closest Related): Synonym, partial multi-word, and semantic neighbors,
+ *   seamlessly placed immediately after Tier 1 in the same grid.
  */
 export function mergeHybridResults(
     keywordMatches: KeywordMatch[],
@@ -182,11 +212,12 @@ export function mergeHybridResults(
 
     for (const kw of keywordMatches) {
         if (!passesSourceFilter(kw.icon, sourceFilter)) continue;
-        const baseWeight = kw.isDirectMatch ? 1.0 : 0.45;
         const gepBoost = !kw.icon.source || kw.icon.source !== "external" ? 0.05 : 0;
+        // Tier 1 (Most Relevant) gets +2.0 floor so it always precedes Tier 2 (Closest)
+        const totalScore = kw.isDirectMatch ? 2.0 + kw.score + gepBoost : kw.score + gepBoost;
         fused.set(kw.icon.file, {
             icon: kw.icon,
-            totalScore: kw.score * baseWeight + gepBoost,
+            totalScore,
         });
     }
 
@@ -197,9 +228,10 @@ export function mergeHybridResults(
         if (existing) {
             existing.totalScore += sem.score * 0.75;
         } else {
+            // Tier 2 (Closest Related via semantic similarity)
             fused.set(sem.icon.file, {
                 icon: sem.icon,
-                totalScore: sem.score * 0.85 + gepBoost,
+                totalScore: sem.score * 0.90 + gepBoost,
             });
         }
     }
