@@ -118,7 +118,7 @@ async function main() {
         if (q === "Contract" && (extRes.includes("Shrink") || extRes.includes("Stop Sign"))) {
             throw new Error(`Irrelevant icon polluted External Contract: ${extRes.join(", ")}`);
         }
-        if (q === "idea" && (extRes.some(l => /play card|fish|trash/i.test(l)) || !extRes.some(l => /bulb/i.test(l)))) {
+        if (q === "idea" && (extRes.some(l => /play card|fish|trash|creative commons/i.test(l)) || !extRes.some(l => /bulb/i.test(l)))) {
             throw new Error(`External 'idea' bad results: ${extRes.join(", ")}`);
         }
     }
