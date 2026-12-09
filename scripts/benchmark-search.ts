@@ -109,7 +109,7 @@ async function main() {
     }
 
     console.log("\n=== 3RD-PARTY RELEVANCE CHECKS ===");
-    for (const q of ["Document", "Contract", "Report", "Partnership"]) {
+    for (const q of ["Document", "Contract", "Report", "Partnership", "idea"]) {
         const extRes = (await runQuery(q, "external")).slice(0, 12).map(i => i.label);
         console.log(`External "${q}" (${extRes.length}):`, extRes);
         if (q === "Report" && extRes.includes("Toilet Paper")) {
@@ -117,6 +117,9 @@ async function main() {
         }
         if (q === "Contract" && (extRes.includes("Shrink") || extRes.includes("Stop Sign"))) {
             throw new Error(`Irrelevant icon polluted External Contract: ${extRes.join(", ")}`);
+        }
+        if (q === "idea" && (extRes.some(l => /play card|fish|trash/i.test(l)) || !extRes.some(l => /bulb/i.test(l)))) {
+            throw new Error(`External 'idea' bad results: ${extRes.join(", ")}`);
         }
     }
 

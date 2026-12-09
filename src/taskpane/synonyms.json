@@ -51,5 +51,6 @@
   ["touch", "finger", "click", "cursor", "pointer", "tap", "gesture"],
   ["strategy", "chess", "tactics", "plan", "roadmap"],
   ["supplier", "vendor", "partner", "manufacturer", "factory"],
-  ["sustainability", "esg", "eco", "green", "renewable", "carbon", "leaf"]
+  ["sustainability", "esg", "eco", "green", "renewable", "carbon", "leaf"],
+  ["idea", "lightbulb", "bulb", "brainstorm", "creativity"]
 ]

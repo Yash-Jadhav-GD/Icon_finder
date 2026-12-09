@@ -8,6 +8,7 @@ export interface KeywordMatch {
     icon: IconData;
     score: number;
     isDirectMatch: boolean;
+    isLabelSynonym?: boolean;
 }
 
 // Pre-stem synonym clusters once so singular/plural queries ("Document" vs "Documents")
@@ -154,16 +155,33 @@ export function executeHybridKeywordSearch(
         });
     }
 
+    // Build set of expanded synonym stems so we know if a Pass 2 hit matched the icon's label directly
+    const expandedSynStems = new Set<string>();
+    for (const term of searchTerms) {
+        const ts = stemmer(term);
+        for (const cluster of STEMMED_CLUSTERS) {
+            if (cluster.stems.has(ts) || cluster.raw.includes(term)) {
+                cluster.stems.forEach(s => expandedSynStems.add(s));
+            }
+        }
+    }
+
     for (const res of synonymResults) {
         const synScore = (res.score / maxSyn) * 0.55;
+        const labelStems = (res.label || "")
+            .toLowerCase()
+            .split(/\s+/)
+            .map((w: string) => stemmer(w));
+        const labelHitSyn = labelStems.some((ls: string) => expandedSynStems.has(ls));
         const existing = merged.get(res.file);
         if (existing) {
             existing.score += synScore * 0.15;
         } else {
             merged.set(res.file, {
                 icon: toIconData(res),
-                score: synScore,
+                score: labelHitSyn ? Math.max(synScore, 0.45) : synScore,
                 isDirectMatch: false,
+                isLabelSynonym: labelHitSyn,
             });
         }
     }
@@ -218,8 +236,8 @@ export function mergeHybridResults(
     for (const kw of keywordMatches) {
         if (!passesSourceFilter(kw.icon, sourceFilter)) continue;
         const isExt = kw.icon.source === "external";
-        // For 3rd-party icons, skip weak synonym-only / partial-OR matches unless literally matched
-        if (isExt && !kw.isDirectMatch) continue;
+        // For 3rd-party icons, allow direct matches OR tight synonyms matching the icon's label (e.g. "idea" -> "Bulb")
+        if (isExt && !kw.isDirectMatch && !kw.isLabelSynonym) continue;
 
         const gepBoost = !isExt ? 0.05 : 0;
         // Tier 1 (Most Relevant) gets +2.0 floor so it always precedes Tier 2 (Closest)
