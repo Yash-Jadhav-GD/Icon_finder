@@ -108,6 +108,18 @@ async function main() {
         throw new Error(`Gibberish returned ${gib.length} results`);
     }
 
+    console.log("\n=== 3RD-PARTY RELEVANCE CHECKS ===");
+    for (const q of ["Document", "Contract", "Report", "Partnership"]) {
+        const extRes = (await runQuery(q, "external")).slice(0, 12).map(i => i.label);
+        console.log(`External "${q}" (${extRes.length}):`, extRes);
+        if (q === "Report" && extRes.includes("Toilet Paper")) {
+            throw new Error("Toilet Paper polluted External Report!");
+        }
+        if (q === "Contract" && (extRes.includes("Shrink") || extRes.includes("Stop Sign"))) {
+            throw new Error(`Irrelevant icon polluted External Contract: ${extRes.join(", ")}`);
+        }
+    }
+
     console.log(`\nALL SEARCH BENCHMARKS PASSED (${gepIcons.length} GEP Minimal icons)!`);
 }
 

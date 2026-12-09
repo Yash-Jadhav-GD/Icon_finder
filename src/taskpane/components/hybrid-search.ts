@@ -210,9 +210,18 @@ export function mergeHybridResults(
 ): IconData[] {
     const fused = new Map<string, { icon: IconData; totalScore: number }>();
 
+    // Determine top external semantic score so weak 3rd-party semantic noise is strictly filtered out
+    const extSemScores = semanticMatches.filter(s => s.icon.source === "external").map(s => s.score);
+    const topExtSem = extSemScores.length > 0 ? Math.max(...extSemScores) : 0;
+    const extSemFloor = Math.max(0.36, topExtSem * 0.72);
+
     for (const kw of keywordMatches) {
         if (!passesSourceFilter(kw.icon, sourceFilter)) continue;
-        const gepBoost = !kw.icon.source || kw.icon.source !== "external" ? 0.05 : 0;
+        const isExt = kw.icon.source === "external";
+        // For 3rd-party icons, skip weak synonym-only / partial-OR matches unless literally matched
+        if (isExt && !kw.isDirectMatch) continue;
+
+        const gepBoost = !isExt ? 0.05 : 0;
         // Tier 1 (Most Relevant) gets +2.0 floor so it always precedes Tier 2 (Closest)
         const totalScore = kw.isDirectMatch ? 2.0 + kw.score + gepBoost : kw.score + gepBoost;
         fused.set(kw.icon.file, {
@@ -223,11 +232,14 @@ export function mergeHybridResults(
 
     for (const sem of semanticMatches) {
         if (!passesSourceFilter(sem.icon, sourceFilter)) continue;
-        const gepBoost = !sem.icon.source || sem.icon.source !== "external" ? 0.05 : 0;
+        const isExt = sem.icon.source === "external";
+        const gepBoost = !isExt ? 0.05 : 0;
         const existing = fused.get(sem.icon.file);
         if (existing) {
             existing.totalScore += sem.score * 0.75;
         } else {
+            // For 3rd-party icons, only add high-confidence relevant semantic matches
+            if (isExt && sem.score < extSemFloor) continue;
             // Tier 2 (Closest Related via semantic similarity)
             fused.set(sem.icon.file, {
                 icon: sem.icon,
