@@ -83,7 +83,8 @@ export async function executeScoredSemanticSearch(
     text: string,
     allIcons: IconData[],
     topN: number = 50,
-    minScore: number = 0.28
+    minScore: number = 0.28,
+    relativeFactor: number = 0.45
 ): Promise<ScoredIcon[]> {
     await initSemanticSearch();
     if (!extractor || !vectors) {
@@ -112,7 +113,7 @@ export async function executeScoredSemanticSearch(
     if (results.length === 0) return [];
 
     // Dynamic relative cutoff keeps closest related matches while filtering low-similarity noise
-    const dynamicCutoff = Math.max(minScore, results[0].score * 0.45);
+    const dynamicCutoff = Math.max(minScore, results[0].score * relativeFactor);
     return results.filter(r => r.score >= dynamicCutoff).slice(0, topN);
 }
 

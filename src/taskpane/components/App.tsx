@@ -6,7 +6,7 @@ import MiniSearch from "minisearch";
 import { stemmer } from "stemmer";
 import { IconData, SuggestionState, AppProps, ShapeData } from "./types";
 import { useStyles } from "./App.styles";
-import { initSemanticSearch, executeSemanticSearch, executeScoredSemanticSearch, ScoredIcon } from "./semantic-search";
+import { initSemanticSearch, executeScoredSemanticSearch, ScoredIcon } from "./semantic-search";
 import { executeHybridKeywordSearch, mergeHybridResults } from "./hybrid-search";
 
 
@@ -139,16 +139,22 @@ const App: React.FC<AppProps> = (_props) => {
           if (fullText.length === 0) continue;
 
           let matchedIcons: IconData[] = [];
+          const gepPool = allIcons.filter(icon => !icon.source || icon.source !== 'external');
+          const kwMatches = executeHybridKeywordSearch(fullText, miniSearch, 'gep');
           if (semanticReady) {
-              // Extract just GEP icons for semantic search
-              const gepIcons = allIcons.filter(icon => !icon.source || icon.source !== 'external');
-              matchedIcons = await executeSemanticSearch(fullText, gepIcons, 50);
+              // Keep most-relevant first, followed by up to 100 closest related options for "Show different icons"
+              const semMatches = await executeScoredSemanticSearch(fullText, gepPool, 100, 0.16, 0.32);
+              matchedIcons = mergeHybridResults(kwMatches, semMatches, 'gep').slice(0, 100);
           } else {
-              // Keyword fallback (truncated logic from before)
-              const cleanText = fullText.substring(0, 50).toLowerCase();
-              const searchTerms = cleanText.split(/\s+/).filter((t: string) => t.length > 3 || t === 'ai');
-              if (searchTerms.length > 0) {
-                  matchedIcons = executeSearch(searchTerms.join(" "), (res: any) => !res.source || res.source !== 'external').slice(0, 50);
+              // Keyword fallback when offline/model unavailable
+              if (kwMatches.length > 0) {
+                  matchedIcons = kwMatches.map(m => m.icon).slice(0, 100);
+              } else {
+                  const cleanText = fullText.substring(0, 50).toLowerCase();
+                  const searchTerms = cleanText.split(/\s+/).filter((t: string) => t.length > 3 || t === 'ai');
+                  if (searchTerms.length > 0) {
+                      matchedIcons = executeSearch(searchTerms.join(" "), (res: any) => !res.source || res.source !== 'external').slice(0, 100);
+                  }
               }
           }
           
