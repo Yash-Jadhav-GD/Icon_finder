@@ -3,6 +3,7 @@ import { stemmer } from "stemmer";
 import SYNONYM_CLUSTERS from "../synonyms.json";
 import { IconData } from "./types";
 import { ScoredIcon, isGibberishWord } from "./semantic-search";
+import { passesSourceFilter } from "../utils/iconFilter";
 
 export interface KeywordMatch {
     icon: IconData;
@@ -40,10 +41,14 @@ function normalizeQueryTokens(rawQuery: string): string[] {
         .filter(t => t.length > 0 && !isGibberishWord(t));
 }
 
-function passesSourceFilter(icon: { source?: string }, sourceFilter: string): boolean {
-    if (sourceFilter === "gep") return !icon.source || icon.source !== "external";
-    if (sourceFilter === "external") return icon.source === "external";
-    return true;
+function maxScore(results: any[]): number {
+    let m = 1;
+    if (results.length === 0) return m;
+    m = results[0].score;
+    for (let i = 1; i < results.length; i++) {
+        if (results[i].score > m) m = results[i].score;
+    }
+    return m || 1;
 }
 
 /**
@@ -131,9 +136,9 @@ export function executeHybridKeywordSearch(
         }
     }
 
-    const maxDirect = directResults.length > 0 ? Math.max(...directResults.map(r => r.score)) : 1;
-    const maxSyn = synonymResults.length > 0 ? Math.max(...synonymResults.map(r => r.score)) : 1;
-    const maxPart = partialResults.length > 0 ? Math.max(...partialResults.map(r => r.score)) : 1;
+    const maxDirect = maxScore(directResults);
+    const maxSyn = maxScore(synonymResults);
+    const maxPart = maxScore(partialResults);
 
     const merged = new Map<string, KeywordMatch>();
     const stemmedQuery = searchTerms.map(t => stemmer(t));

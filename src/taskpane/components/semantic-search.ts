@@ -10,6 +10,7 @@ env.backends.onnx.wasm.wasmPaths = './assets/';
 
 let extractor: any = null;
 let vectors: Float32Array | null = null;
+let iconNorms: Float32Array | null = null;
 const DIMENSIONS = 384;
 
 export interface ScoredIcon {
@@ -17,23 +18,34 @@ export interface ScoredIcon {
     score: number;
 }
 
-function cosineSimilarity(vecA: Float32Array, vecB: Float32Array) {
+export function cosineSimilarityAt(
+    queryVec: Float32Array,
+    queryNorm: number,
+    allVectors: Float32Array,
+    offset: number,
+    iconNorm: number
+): number {
+    if (queryNorm === 0 || iconNorm === 0) return 0;
     let dotProduct = 0;
-    let normA = 0;
-    let normB = 0;
-    for (let i = 0; i < vecA.length; i++) {
-        dotProduct += vecA[i] * vecB[i];
-        normA += vecA[i] * vecA[i];
-        normB += vecB[i] * vecB[i];
+    for (let i = 0; i < DIMENSIONS; i++) {
+        dotProduct += queryVec[i] * allVectors[offset + i];
     }
-    if (normA === 0 || normB === 0) return 0;
-    return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
+    return dotProduct / (queryNorm * iconNorm);
+}
+
+function computeNorm(vec: Float32Array, offset: number = 0, len: number = vec.length): number {
+    let sum = 0;
+    for (let i = 0; i < len; i++) {
+        const v = vec[offset + i];
+        sum += v * v;
+    }
+    return Math.sqrt(sum);
 }
 
 let initPromise: Promise<void> | null = null;
 
 export async function initSemanticSearch() {
-    if (extractor && vectors) return; // Already loaded
+    if (extractor && vectors && iconNorms) return; // Already loaded
 
     if (!initPromise) {
         initPromise = (async () => {
@@ -51,7 +63,15 @@ export async function initSemanticSearch() {
                     })
                 ]);
 
-                vectors = new Float32Array(vecBuffer);
+                const loadedVectors = new Float32Array(vecBuffer);
+                const count = Math.floor(loadedVectors.length / DIMENSIONS);
+                const norms = new Float32Array(count);
+                for (let i = 0; i < count; i++) {
+                    norms[i] = computeNorm(loadedVectors, i * DIMENSIONS, DIMENSIONS);
+                }
+
+                vectors = loadedVectors;
+                iconNorms = norms;
                 extractor = ext;
             } catch (e) {
                 console.error("Failed to initialize semantic search:", e);
@@ -84,10 +104,11 @@ export async function executeScoredSemanticSearch(
     allIcons: IconData[],
     topN: number = 50,
     minScore: number = 0.28,
-    relativeFactor: number = 0.45
+    relativeFactor: number = 0.45,
+    filterFn?: (icon: IconData) => boolean
 ): Promise<ScoredIcon[]> {
     await initSemanticSearch();
-    if (!extractor || !vectors) {
+    if (!extractor || !vectors || !iconNorms) {
         throw new Error("Semantic search not initialized");
     }
 
@@ -99,13 +120,16 @@ export async function executeScoredSemanticSearch(
 
     const output = await extractor(cleanText, { pooling: 'mean', normalize: true });
     const queryVector = new Float32Array(output.data);
+    const queryNorm = computeNorm(queryVector, 0, DIMENSIONS);
+    const maxCount = Math.min(allIcons.length, iconNorms.length);
 
     const results: ScoredIcon[] = [];
-    for (let i = 0; i < allIcons.length; i++) {
-        const iconVector = vectors.subarray(i * DIMENSIONS, (i + 1) * DIMENSIONS);
-        const score = cosineSimilarity(queryVector, iconVector);
+    for (let i = 0; i < maxCount; i++) {
+        const icon = allIcons[i];
+        if (filterFn && !filterFn(icon)) continue;
+        const score = cosineSimilarityAt(queryVector, queryNorm, vectors, i * DIMENSIONS, iconNorms[i]);
         if (score >= minScore) {
-            results.push({ icon: allIcons[i], score });
+            results.push({ icon, score });
         }
     }
 

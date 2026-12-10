@@ -16,17 +16,21 @@ const rootElement: HTMLElement | null = document.getElementById("container");
 const root = rootElement ? createRoot(rootElement) : undefined;
 
 /* Render application after Office initializes */
-Office.onReady(() => {
+const renderApp = (Component: React.ComponentType<{ title?: string }>) => {
   root?.render(
     <FluentProvider theme={customTheme}>
-      <App title={title} />
+      <Component title={title} />
     </FluentProvider>
   );
+};
+
+Office.onReady(() => {
+  renderApp(App);
 });
 
 if ((module as any).hot) {
   (module as any).hot.accept("./components/App", () => {
     const NextApp = require("./components/App").default;
-    root?.render(NextApp);
+    renderApp(NextApp);
   });
 }

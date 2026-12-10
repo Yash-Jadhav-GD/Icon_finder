@@ -34,13 +34,6 @@ module.exports = async (env, options) => {
     module: {
       rules: [
         {
-          test: /\.ts$/,
-          exclude: /node_modules/,
-          use: {
-            loader: "babel-loader",
-          },
-        },
-        {
           test: /\.tsx?$/,
           exclude: /node_modules/,
           use: ["ts-loader"],
