@@ -95,6 +95,87 @@ export function isGibberishWord(word: string): boolean {
     return false;
 }
 
+const QUERY_CACHE_MAX = 64;
+const queryVecCache = new Map<string, { vector: Float32Array; norm: number }>();
+
+async function embedCleanQuery(cleanText: string): Promise<{ vector: Float32Array; norm: number }> {
+    const cached = queryVecCache.get(cleanText);
+    if (cached) {
+        // Refresh LRU order
+        queryVecCache.delete(cleanText);
+        queryVecCache.set(cleanText, cached);
+        return cached;
+    }
+    const output = await extractor(cleanText, { pooling: "mean", normalize: true });
+    const vector = new Float32Array(output.data);
+    const norm = computeNorm(vector, 0, DIMENSIONS);
+    const entry = { vector, norm };
+    if (queryVecCache.size >= QUERY_CACHE_MAX) {
+        const oldestKey = queryVecCache.keys().next().value;
+        if (oldestKey !== undefined) queryVecCache.delete(oldestKey);
+    }
+    queryVecCache.set(cleanText, entry);
+    return entry;
+}
+
+/**
+ * Score icons against one or more weighted text segments (e.g. 0.65 * Heading + 0.35 * Body)
+ * by blending their embeddings into a single normalized query vector before scanning allIcons.
+ */
+export async function executeWeightedSemanticSearch(
+    segments: { text: string; weight: number }[],
+    allIcons: IconData[],
+    topN: number = 100,
+    minScore: number = 0.16,
+    relativeFactor: number = 0.32,
+    filterFn?: (icon: IconData) => boolean
+): Promise<ScoredIcon[]> {
+    await initSemanticSearch();
+    if (!extractor || !vectors || !iconNorms) {
+        throw new Error("Semantic search not initialized");
+    }
+
+    const blended = new Float32Array(DIMENSIONS);
+    let hasValidSegment = false;
+
+    for (const seg of segments) {
+        if (!seg.text || seg.weight <= 0) continue;
+        const clean = seg.text
+            .split(/\s+/)
+            .filter((w) => !isGibberishWord(w))
+            .join(" ")
+            .trim();
+        if (!clean) continue;
+        const { vector } = await embedCleanQuery(clean);
+        for (let k = 0; k < DIMENSIONS; k++) {
+            blended[k] += vector[k] * seg.weight;
+        }
+        hasValidSegment = true;
+    }
+
+    if (!hasValidSegment) return [];
+
+    const queryNorm = computeNorm(blended, 0, DIMENSIONS);
+    if (queryNorm === 0) return [];
+
+    const maxCount = Math.min(allIcons.length, iconNorms.length);
+    const results: ScoredIcon[] = [];
+    for (let i = 0; i < maxCount; i++) {
+        const icon = allIcons[i];
+        if (filterFn && !filterFn(icon)) continue;
+        const score = cosineSimilarityAt(blended, queryNorm, vectors, i * DIMENSIONS, iconNorms[i]);
+        if (score >= minScore) {
+            results.push({ icon, score });
+        }
+    }
+
+    results.sort((a, b) => b.score - a.score);
+    if (results.length === 0) return [];
+
+    const dynamicCutoff = Math.max(minScore, results[0].score * relativeFactor);
+    return results.filter((r) => r.score >= dynamicCutoff).slice(0, topN);
+}
+
 /**
  * Execute semantic search and return scored matches filtered by minimum
  * cosine similarity so low-relevance tail icons do not pollute results.
@@ -107,38 +188,8 @@ export async function executeScoredSemanticSearch(
     relativeFactor: number = 0.45,
     filterFn?: (icon: IconData) => boolean
 ): Promise<ScoredIcon[]> {
-    await initSemanticSearch();
-    if (!extractor || !vectors || !iconNorms) {
-        throw new Error("Semantic search not initialized");
-    }
-
-    if (!text || text.trim() === '') return [];
-
-    // Filter out gibberish words from the query
-    const cleanText = text.split(/\s+/).filter(w => !isGibberishWord(w)).join(' ').trim();
-    if (cleanText === '') return [];
-
-    const output = await extractor(cleanText, { pooling: 'mean', normalize: true });
-    const queryVector = new Float32Array(output.data);
-    const queryNorm = computeNorm(queryVector, 0, DIMENSIONS);
-    const maxCount = Math.min(allIcons.length, iconNorms.length);
-
-    const results: ScoredIcon[] = [];
-    for (let i = 0; i < maxCount; i++) {
-        const icon = allIcons[i];
-        if (filterFn && !filterFn(icon)) continue;
-        const score = cosineSimilarityAt(queryVector, queryNorm, vectors, i * DIMENSIONS, iconNorms[i]);
-        if (score >= minScore) {
-            results.push({ icon, score });
-        }
-    }
-
-    results.sort((a, b) => b.score - a.score);
-    if (results.length === 0) return [];
-
-    // Dynamic relative cutoff keeps closest related matches while filtering low-similarity noise
-    const dynamicCutoff = Math.max(minScore, results[0].score * relativeFactor);
-    return results.filter(r => r.score >= dynamicCutoff).slice(0, topN);
+    if (!text || text.trim() === "") return [];
+    return executeWeightedSemanticSearch([{ text, weight: 1.0 }], allIcons, topN, minScore, relativeFactor, filterFn);
 }
 
 export async function executeSemanticSearch(text: string, allIcons: IconData[], topN: number = 10): Promise<IconData[]> {

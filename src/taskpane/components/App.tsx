@@ -8,6 +8,7 @@ import { IconData, SuggestionState, AppProps, ShapeData } from "./types";
 import { useStyles } from "./App.styles";
 import { initSemanticSearch, executeScoredSemanticSearch, ScoredIcon } from "./semantic-search";
 import { executeHybridKeywordSearch, mergeHybridResults } from "./hybrid-search";
+import { recommendIconsForShapes } from "./suggest-icons";
 import { sanitizeIconPath, isValidShapeData, passesSourceFilter } from "../utils/iconFilter";
 import { useToast } from "../hooks/useToast";
 import { SuggestionPanel } from "./SuggestionPanel";
@@ -39,7 +40,7 @@ const App: React.FC<AppProps> = (_props) => {
       const searcher = new MiniSearch({
         idField: "file",
         fields: ["label", "aliases", "subCategory", "tags"],
-        storeFields: ["id", "file", "label", "aliases", "subCategory", "tags", "source"],
+        storeFields: ["id", "file", "label", "aliases", "category", "subCategory", "tags", "source"],
         processTerm: (term) => stemmer(term.toLowerCase()),
         searchOptions: {
           boost: { label: 6, aliases: 3.5, subCategory: 2.5, tags: 2 },
@@ -85,17 +86,10 @@ const App: React.FC<AppProps> = (_props) => {
   }, [showToast]);
 
   useEffect(() => {
-    console.log("GEP Icon Finder Version: v3.3.1-v2 (Hybrid + 3rd-Party Filter)");
+    console.log("GEP Icon Finder Version: v3.3.2-v2 (Smart Suggest)");
     fetchIcons();
     return () => fetchAbortRef.current?.abort();
   }, [fetchIcons]);
-
-  const executeSearch = useCallback(
-    (rawQuery: string, customFilter?: (result: any) => boolean): IconData[] => {
-      return executeHybridKeywordSearch(rawQuery, miniSearch, sourceFilter, customFilter).map((m) => m.icon);
-    },
-    [miniSearch, sourceFilter]
-  );
 
   const processSelection = useCallback(
     async (shapes: ShapeData[]) => {
@@ -116,42 +110,7 @@ const App: React.FC<AppProps> = (_props) => {
       if (reqId !== selectionReqRef.current) return;
       setIsModelLoading(false);
 
-      const newSuggestions: SuggestionState[] = [];
-      const isGep = (icon: IconData) => !icon.source || icon.source !== "external";
-
-      for (const shape of shapes) {
-        const fullText = (shape?.text || "").replace(/\n/g, " ").trim();
-        if (fullText.length === 0) continue;
-
-        let matchedIcons: IconData[] = [];
-        const kwMatches = executeHybridKeywordSearch(fullText, miniSearch, "gep");
-        if (semanticReady) {
-          // Pass full allIcons + filterFn so vector indices always align with icons.json
-          const semMatches = await executeScoredSemanticSearch(fullText, allIcons, 100, 0.16, 0.32, isGep);
-          if (reqId !== selectionReqRef.current) return;
-          matchedIcons = mergeHybridResults(kwMatches, semMatches, "gep").slice(0, 100);
-        } else {
-          if (kwMatches.length > 0) {
-            matchedIcons = kwMatches.map((m) => m.icon).slice(0, 100);
-          } else {
-            const cleanText = fullText.substring(0, 50).toLowerCase();
-            const searchTerms = cleanText.split(/\s+/).filter((t: string) => t.length > 3 || t === "ai");
-            if (searchTerms.length > 0) {
-              matchedIcons = executeSearch(searchTerms.join(" "), (res: any) => !res.source || res.source !== "external").slice(0, 100);
-            }
-          }
-        }
-
-        newSuggestions.push({
-          shapeId: shape.shapeId,
-          text: fullText.substring(0, 60) + (fullText.length > 60 ? "..." : ""),
-          topIcons: matchedIcons.slice(0, 10),
-          selectedIcon: matchedIcons.length > 0 ? matchedIcons[0] : null,
-          allMatchedIcons: matchedIcons,
-          pageIndex: 0,
-        });
-      }
-
+      const newSuggestions = await recommendIconsForShapes(shapes, allIcons, miniSearch, semanticReady);
       if (reqId !== selectionReqRef.current) return;
       if (newSuggestions.length === 0) {
         setSuggestions([]);
@@ -161,7 +120,7 @@ const App: React.FC<AppProps> = (_props) => {
         setSuggestions(newSuggestions);
       }
     },
-    [allIcons, miniSearch, executeSearch]
+    [allIcons, miniSearch]
   );
 
   useEffect(() => {

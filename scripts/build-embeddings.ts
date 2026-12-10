@@ -31,9 +31,10 @@ async function main() {
         const batch = icons.slice(i, i + BATCH_SIZE);
         const texts = batch.map((icon: any) => {
             const label = icon.label || "";
+            const subCat = icon.subCategory ? `${icon.subCategory}. ` : "";
             const aliases = (icon.aliases || []).join(", ");
             const tags = (icon.tags || []).join(", ");
-            return `${label}. ${aliases}. ${tags}`.trim();
+            return `${label}. ${subCat}${aliases}. ${tags}`.trim();
         });
         
         const output = await extractor(texts, { pooling: 'mean', normalize: true });
