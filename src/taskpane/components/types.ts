@@ -5,6 +5,7 @@ export interface IconData {
     tags: string[];
     aliases?: string[];
     category?: string;
+    subCategory?: string;
     source?: string;
     svgBase64?: string;
 }

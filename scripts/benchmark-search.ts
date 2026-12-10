@@ -32,13 +32,13 @@ async function main() {
 
     const searcher = new MiniSearch({
         idField: "file",
-        fields: ["label", "aliases", "tags"],
-        storeFields: ["id", "file", "label", "aliases", "tags", "source"],
+        fields: ["label", "aliases", "subCategory", "tags"],
+        storeFields: ["id", "file", "label", "aliases", "subCategory", "tags", "source"],
         processTerm: (term) => stemmer(term.toLowerCase()),
         searchOptions: {
-            boost: { label: 6, aliases: 3.5, tags: 2 },
+            boost: { label: 6, aliases: 3.5, subCategory: 2.5, tags: 2 },
             weights: { fuzzy: 0.4, prefix: 0.85 },
-            fuzzy: (term: string) => (term.length >= 5 ? 0.15 : false),
+            fuzzy: false,
             prefix: (term: string) => term.length >= 3,
             processTerm: (term) => stemmer(term.toLowerCase()),
         },
@@ -115,7 +115,7 @@ async function main() {
         if (q === "Report" && extRes.includes("Toilet Paper")) {
             throw new Error("Toilet Paper polluted External Report!");
         }
-        if (q === "Contract" && (extRes.includes("Shrink") || extRes.includes("Stop Sign"))) {
+        if (q === "Contract" && (extRes.includes("Shrink") || extRes.includes("Stop Sign") || extRes.some(l => /contrast/i.test(l)))) {
             throw new Error(`Irrelevant icon polluted External Contract: ${extRes.join(", ")}`);
         }
         if (q === "idea" && (extRes.some(l => /play card|fish|trash|creative commons/i.test(l)) || !extRes.some(l => /bulb/i.test(l)))) {

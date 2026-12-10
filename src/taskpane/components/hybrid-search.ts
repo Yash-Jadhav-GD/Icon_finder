@@ -69,16 +69,28 @@ export function executeHybridKeywordSearch(
 
     const filterFn = customFilter || ((result: any) => passesSourceFilter(result, sourceFilter));
 
-    // Pass 1: Direct literal & stemmed match (no synonym expansion)
+    // Pass 1: Strict stemmed/prefix match (no fuzzy noise)
     let directResults: any[] = [];
+    let usedFuzzyFallback = false;
     try {
         directResults = miniSearch.search(searchTerms.join(" "), {
             combineWith: "AND",
-            boost: { label: 6, aliases: 3.5, tags: 2 },
-            fuzzy: (term: string) => (term.length >= 5 ? 0.15 : false),
+            boost: { label: 6, aliases: 3.5, subCategory: 2.5, tags: 2 },
+            fuzzy: false,
             prefix: (term: string) => term.length >= 3,
             filter: filterFn,
         });
+        // Only fall back to fuzzy matching when strict matching finds nothing
+        if (directResults.length === 0) {
+            directResults = miniSearch.search(searchTerms.join(" "), {
+                combineWith: "AND",
+                boost: { label: 6, aliases: 3.5, subCategory: 2.5, tags: 2 },
+                fuzzy: (term: string) => (term.length >= 6 ? 0.15 : false),
+                prefix: (term: string) => term.length >= 3,
+                filter: filterFn,
+            });
+            usedFuzzyFallback = directResults.length > 0;
+        }
     } catch {
         directResults = [];
     }
@@ -143,15 +155,19 @@ export function executeHybridKeywordSearch(
     const merged = new Map<string, KeywordMatch>();
     const stemmedQuery = searchTerms.map(t => stemmer(t));
 
+    const normalizedPhrase = searchTerms.join(" ");
     for (const res of directResults) {
-        let normScore = res.score / maxDirect;
-        const labelStems = (res.label || "")
-            .toLowerCase()
+        let normScore = (res.score / maxDirect) * (usedFuzzyFallback ? 0.65 : 1.0);
+        const labelLow = (res.label || "").toLowerCase();
+        const labelStems = labelLow
             .split(/\s+/)
             .map((w: string) => stemmer(w));
         const allInLabel = stemmedQuery.every(qs => labelStems.some((ls: string) => ls === qs || ls.startsWith(qs)));
         if (allInLabel) {
             normScore += 0.55;
+        }
+        if (normalizedPhrase.length >= 4 && labelLow.includes(normalizedPhrase)) {
+            normScore += 0.35;
         }
         merged.set(res.file, {
             icon: toIconData(res),

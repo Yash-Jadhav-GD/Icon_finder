@@ -38,13 +38,13 @@ const App: React.FC<AppProps> = (_props) => {
     const timer = setTimeout(() => {
       const searcher = new MiniSearch({
         idField: "file",
-        fields: ["label", "aliases", "tags"],
-        storeFields: ["id", "file", "label", "aliases", "tags", "source"],
+        fields: ["label", "aliases", "subCategory", "tags"],
+        storeFields: ["id", "file", "label", "aliases", "subCategory", "tags", "source"],
         processTerm: (term) => stemmer(term.toLowerCase()),
         searchOptions: {
-          boost: { label: 6, aliases: 3.5, tags: 2 },
+          boost: { label: 6, aliases: 3.5, subCategory: 2.5, tags: 2 },
           weights: { fuzzy: 0.4, prefix: 0.85 },
-          fuzzy: (term: string) => (term.length >= 5 ? 0.15 : false),
+          fuzzy: false,
           prefix: (term: string) => term.length >= 3,
           processTerm: (term: string) => stemmer(term.toLowerCase()),
         },
