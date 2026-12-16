@@ -30,11 +30,21 @@ async function main() {
     for (let i = 0; i < icons.length; i += BATCH_SIZE) {
         const batch = icons.slice(i, i + BATCH_SIZE);
         const texts = batch.map((icon: any) => {
-            const label = icon.label || "";
-            const subCat = icon.subCategory ? `${icon.subCategory}. ` : "";
-            const aliases = (icon.aliases || []).join(", ");
-            const tags = (icon.tags || []).join(", ");
-            return `${label}. ${subCat}${aliases}. ${tags}`.trim();
+            const label = (icon.label || "").trim();
+            const subCat = (icon.subCategory || "").trim();
+            const aliases = (icon.aliases || []).filter(Boolean).join(", ");
+            const bps = (icon.businessProcesses || []).filter(Boolean).join(", ");
+            const tags = (icon.tags || []).filter(Boolean).join(", ");
+
+            const parts: string[] = [];
+            if (label) parts.push(aliases ? `${label} (${aliases})` : label);
+            if (subCat && bps) {
+                parts.push(`${subCat} — ${bps}`);
+            } else if (subCat) {
+                parts.push(subCat);
+            }
+            if (tags) parts.push(tags);
+            return parts.join(". ");
         });
         
         const output = await extractor(texts, { pooling: 'mean', normalize: true });

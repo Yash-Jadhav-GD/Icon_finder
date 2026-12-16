@@ -6,6 +6,7 @@ export interface IconData {
     aliases?: string[];
     category?: string;
     subCategory?: string;
+    businessProcesses?: string[];
     source?: string;
     svgBase64?: string;
 }

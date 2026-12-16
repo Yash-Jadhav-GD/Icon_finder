@@ -7,7 +7,11 @@ import { stemmer } from "stemmer";
 import { IconData, SuggestionState, AppProps, ShapeData } from "./types";
 import { useStyles } from "./App.styles";
 import { initSemanticSearch, executeScoredSemanticSearch, ScoredIcon } from "./semantic-search";
-import { executeHybridKeywordSearch, mergeHybridResults } from "./hybrid-search";
+import {
+  executeHybridKeywordSearch,
+  mergeHybridResults,
+  expandQueryForSemantic,
+} from "./hybrid-search";
 import { recommendIconsForShapes } from "./suggest-icons";
 import { sanitizeIconPath, isValidShapeData, passesSourceFilter } from "../utils/iconFilter";
 import { useToast } from "../hooks/useToast";
@@ -40,10 +44,10 @@ const App: React.FC<AppProps> = (_props) => {
       const searcher = new MiniSearch({
         idField: "file",
         fields: ["label", "aliases", "subCategory", "tags"],
-        storeFields: ["id", "file", "label", "aliases", "category", "subCategory", "tags", "source"],
+        storeFields: ["id", "file", "label", "aliases", "category", "subCategory", "businessProcesses", "tags", "source"],
         processTerm: (term) => stemmer(term.toLowerCase()),
         searchOptions: {
-          boost: { label: 6, aliases: 3.5, subCategory: 2.5, tags: 2 },
+          boost: { label: 6, aliases: 4, subCategory: 2.5, tags: 2 },
           weights: { fuzzy: 0.4, prefix: 0.85 },
           fuzzy: false,
           prefix: (term: string) => term.length >= 3,
@@ -86,7 +90,7 @@ const App: React.FC<AppProps> = (_props) => {
   }, [showToast]);
 
   useEffect(() => {
-    console.log("GEP Icon Finder Version: v3.3.2-v2 (Smart Suggest)");
+    console.log("GEP Icon Finder Version: v3.4.0-v2 (Precision Tags & Hybrid Engine)");
     fetchIcons();
     return () => fetchAbortRef.current?.abort();
   }, [fetchIcons]);
@@ -273,7 +277,10 @@ const App: React.FC<AppProps> = (_props) => {
   const handleCancelSuggestions = useCallback(() => setSuggestions([]), []);
 
   const [debouncedQuery, setDebouncedQuery] = useState("");
-  const [semanticIcons, setSemanticIcons] = useState<ScoredIcon[]>([]);
+  const [semanticState, setSemanticState] = useState<{ queryKey: string; items: ScoredIcon[] }>({
+    queryKey: "",
+    items: [],
+  });
 
   useEffect(() => {
     initSemanticSearch().catch((e: any) => console.error("Silent semantic load failed", e));
@@ -282,20 +289,26 @@ const App: React.FC<AppProps> = (_props) => {
   useEffect(() => {
     const handler = setTimeout(() => {
       setDebouncedQuery(query);
-    }, 300);
+    }, 250);
     return () => clearTimeout(handler);
   }, [query]);
 
   useEffect(() => {
-    if (debouncedQuery.trim() === "") {
-      setSemanticIcons([]);
+    const trimmedKey = debouncedQuery.trim().toLowerCase();
+    if (trimmedKey === "") {
+      setSemanticState({ queryKey: "", items: [] });
       return;
     }
 
     let isActive = true;
-    executeScoredSemanticSearch(debouncedQuery, allIcons, 150, 0.22)
+    const semanticText = expandQueryForSemantic(debouncedQuery);
+    if (!semanticText) {
+      setSemanticState({ queryKey: trimmedKey, items: [] });
+      return;
+    }
+    executeScoredSemanticSearch(semanticText, allIcons, 150, 0.22)
       .then((res) => {
-        if (isActive) setSemanticIcons(res);
+        if (isActive) setSemanticState({ queryKey: trimmedKey, items: res });
       })
       .catch(() => {
         // Fallback to keyword results silently
@@ -310,15 +323,17 @@ const App: React.FC<AppProps> = (_props) => {
     if (!allIcons.length) return [];
 
     let filtered: IconData[] = [];
-    if (deferredQuery.trim() === "") {
+    const deferredKey = deferredQuery.trim().toLowerCase();
+    if (deferredKey === "") {
       filtered = [...allIcons];
     } else {
       const keywordMatches = executeHybridKeywordSearch(deferredQuery, miniSearch, sourceFilter);
-      filtered = mergeHybridResults(keywordMatches, semanticIcons, sourceFilter);
+      const activeSemantic = semanticState.queryKey === deferredKey ? semanticState.items : [];
+      filtered = mergeHybridResults(keywordMatches, activeSemantic, sourceFilter);
     }
 
     return filtered.filter((icon) => passesSourceFilter(icon, sourceFilter)).slice(0, 300);
-  }, [deferredQuery, semanticIcons, sourceFilter, allIcons, miniSearch]);
+  }, [deferredQuery, semanticState, sourceFilter, allIcons, miniSearch]);
 
   const gepIcons = useMemo(
     () => filteredIcons.filter((i) => !i.source || i.source !== "external"),
@@ -354,7 +369,7 @@ const App: React.FC<AppProps> = (_props) => {
   }
 
   return (
-    <div className={styles.root} data-version="v3.3.1-v2">
+    <div className={styles.root} data-version="v3.4.0-v2">
       <Text size={500} weight="semibold" style={{ marginBottom: "2px" }}>
         GEP Icon Library
       </Text>

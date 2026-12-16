@@ -3,7 +3,12 @@ import * as path from "path";
 import MiniSearch from "minisearch";
 import { stemmer } from "stemmer";
 import { pipeline, env } from "@xenova/transformers";
-import { executeHybridKeywordSearch, mergeHybridResults } from "../src/taskpane/components/hybrid-search";
+import {
+    executeHybridKeywordSearch,
+    mergeHybridResults,
+    expandQueryForSemantic,
+} from "../src/taskpane/components/hybrid-search";
+import { parseSlideShapeText, scoreShapeIcons } from "../src/taskpane/components/suggest-icons";
 import { isGibberishWord, ScoredIcon } from "../src/taskpane/components/semantic-search";
 import { IconData } from "../src/taskpane/components/types";
 
@@ -33,10 +38,10 @@ async function main() {
     const searcher = new MiniSearch({
         idField: "file",
         fields: ["label", "aliases", "subCategory", "tags"],
-        storeFields: ["id", "file", "label", "aliases", "subCategory", "tags", "source"],
+        storeFields: ["id", "file", "label", "aliases", "category", "subCategory", "businessProcesses", "tags", "source"],
         processTerm: (term) => stemmer(term.toLowerCase()),
         searchOptions: {
-            boost: { label: 6, aliases: 3.5, subCategory: 2.5, tags: 2 },
+            boost: { label: 6, aliases: 4, subCategory: 2.5, tags: 2 },
             weights: { fuzzy: 0.4, prefix: 0.85 },
             fuzzy: false,
             prefix: (term: string) => term.length >= 3,
@@ -49,7 +54,7 @@ async function main() {
 
     async function runQuery(q: string, sourceFilter = "gep"): Promise<IconData[]> {
         const kw = executeHybridKeywordSearch(q, searcher, sourceFilter);
-        const cleanText = q.split(/\s+/).filter(w => !isGibberishWord(w)).join(" ").trim();
+        const cleanText = expandQueryForSemantic(q);
         let sem: ScoredIcon[] = [];
         if (cleanText) {
             const out = await extractor(cleanText, { pooling: "mean", normalize: true });
@@ -109,7 +114,7 @@ async function main() {
     }
 
     console.log("\n=== 3RD-PARTY RELEVANCE CHECKS ===");
-    for (const q of ["Document", "Contract", "Report", "Partnership", "idea"]) {
+    for (const q of ["Document", "Contract", "Report", "Partnership", "idea", "rupee", "lock", "arrow right", "copy"]) {
         const extRes = (await runQuery(q, "external")).slice(0, 12).map(i => i.label);
         console.log(`External "${q}" (${extRes.length}):`, extRes);
         if (q === "Report" && extRes.includes("Toilet Paper")) {
@@ -121,9 +126,41 @@ async function main() {
         if (q === "idea" && (extRes.some(l => /play card|fish|trash|creative commons/i.test(l)) || !extRes.some(l => /bulb/i.test(l)))) {
             throw new Error(`External 'idea' bad results: ${extRes.join(", ")}`);
         }
+        if (q === "rupee" && extRes.some(l => /dollar/i.test(l))) {
+            throw new Error(`Dollar icons leaked into External 'rupee': ${extRes.join(", ")}`);
+        }
+        if (q === "lock" && extRes[0] && /\boff\b/i.test(extRes[0])) {
+            throw new Error(`Negated Lock Off outranked Lock: ${extRes.join(", ")}`);
+        }
     }
 
-    console.log(`\nALL SEARCH BENCHMARKS PASSED (${gepIcons.length} GEP Minimal icons)!`);
+    console.log("\n=== ENTERPRISE ACRONYM & CLEAN TAG CHECKS (GEP Minimal) ===");
+    for (const q of ["PO", "RFQ", "CLM", "ESG", "KYC", "AP", "BOM", "bill of materials", "return on investment", "e-procurement", "net-zero", "icon for supplier risk", "shopping cart"]) {
+        const res = (await runQuery(q, "gep")).slice(0, 6).map(i => i.label);
+        console.log(`GEP "${q}":`, res);
+        if (res.length === 0) {
+            throw new Error(`Zero results for enterprise query "${q}"!`);
+        }
+        if (q === "shopping cart" && res.some(l => /hard hat|helmet/i.test(l))) {
+            throw new Error(`Hard hat leaked into shopping cart: ${res.join(", ")}`);
+        }
+    }
+
+    console.log("\n=== SLIDE RECOMMENDATION ENGINE CHECKS ===");
+    for (const slideText of [
+        "$4.2M\nAnnual Cost Savings",
+        "Cybersecurity: Zero-trust encryption and GDPR compliance",
+        "Strategic Sourcing & RFx Execution\n• Automated bid evaluation\n• Supplier onboarding",
+    ]) {
+        const parsed = parseSlideShapeText(slideText);
+        const sugg = (await scoreShapeIcons(parsed, allIcons, searcher, false)).slice(0, 5).map(i => i.label);
+        console.log(`Slide "${parsed.displayText}" ->`, sugg);
+        if (sugg.length === 0) {
+            throw new Error(`Zero suggestions for slide text: ${slideText}`);
+        }
+    }
+
+    console.log(`\nALL SEARCH & RECOMMENDATION BENCHMARKS PASSED (${gepIcons.length} GEP Minimal icons)!`);
 }
 
 main().catch(err => {
