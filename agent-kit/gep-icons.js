@@ -1,23 +1,31 @@
 #!/usr/bin/env node
 /**
  * gep-icons.js — Zero-dependency Node 18+ CLI for the GEP Icon Finder library
- * Live Catalog : https://yash-jadhav-gd.github.io/Icon_finder/assets/icons.json
+ * Primary URL  : https://yash-jadhav-gd.github.io/Icon_finder/assets/icons.json
+ * Mirror 1     : https://cdn.jsdelivr.net/gh/Yash-Jadhav-GD/Icon_finder@main/assets/icons.json
+ * Mirror 2     : https://raw.githubusercontent.com/Yash-Jadhav-GD/Icon_finder/main/assets/icons.json
  * Repository   : https://github.com/Yash-Jadhav-GD/Icon_finder
  *
- * Works out-of-the-box on Windows PowerShell, macOS, and Linux (no jq, sed, curl, or npm install).
+ * Works out-of-the-box on Windows PowerShell, macOS, Linux, and restricted cloud agent sandboxes
+ * (automatic mirror failover + 100% offline --local-dir / extracted zip bundle support).
  */
 "use strict";
 
-const VERSION = "1.0.0";
-const BASE_URL = process.env.GEP_ICONS_BASE_URL || "https://yash-jadhav-gd.github.io/Icon_finder";
-const ICONS_URL = `${BASE_URL}/assets/icons.json`;
-const SYNONYMS_URL = `${BASE_URL}/src/taskpane/synonyms.json`;
-const SVG_BASE_URL = `${BASE_URL}/assets/icons`;
+const VERSION = "1.1.0";
+
+const DEFAULT_MIRRORS = [
+  "https://yash-jadhav-gd.github.io/Icon_finder",
+  "https://cdn.jsdelivr.net/gh/Yash-Jadhav-GD/Icon_finder@main",
+  "https://raw.githubusercontent.com/Yash-Jadhav-GD/Icon_finder/main",
+];
+
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
 
 const fs = require("fs");
 const path = require("path");
 const os = require("os");
+
+let activeMirror = null;
 
 const STOP_WORDS = new Set([
   "a", "an", "and", "at", "by", "for", "from", "in", "into",
@@ -37,8 +45,8 @@ function printHelp() {
   const text = `gep-icons v${VERSION} — Search, download, recolor, and resize GEP & Tabler SVG icons
 
 Usage:
-  node gep-icons.js search "<query>" [--limit N] [--source gep|external|both] [--json] [--refresh] [--verbose]
-  node gep-icons.js get <name|file|id> [-o <path>] [--color <#HEX|currentColor>] [--size <N>] [--source gep|external|both]
+  node gep-icons.js search "<query>" [--limit N] [--source gep|external|both] [--local-dir <dir>] [--json] [--refresh] [--verbose]
+  node gep-icons.js get <name|file|id> [-o <path>] [--color <#HEX|currentColor>] [--size <N>] [--source gep|external|both] [--local-dir <dir>]
   node gep-icons.js --version
 
 Options:
@@ -47,13 +55,75 @@ Options:
   -o, --output <path>           Output SVG file path (default: ./<icon-file>, or "-" for stdout)
   --color <#HEX|currentColor>   Recolor strokes & fills while preserving fill="none" (e.g. #0052CC)
   --size <N>                    Set width="N" height="N" on root <svg> while preserving viewBox
+  --local-dir <dir>             Run 100% offline from a local bundle or repo directory
   --json                        Emit JSON array for search results
   --refresh                     Force refresh of the 24h local cache
-  --verbose                     Print cache hit/miss diagnostics to stderr
+  --verbose                     Print mirror/cache diagnostics to stderr
   -v, --version                 Print CLI version
   -h, --help                    Show this help message
 `;
   process.stdout.write(text);
+}
+
+function getMirrorList() {
+  const envUrl = (process.env.GEP_ICONS_BASE_URL || "").trim().replace(/\/+$/, "");
+  if (envUrl) {
+    return [envUrl, ...DEFAULT_MIRRORS.filter((m) => m !== envUrl)];
+  }
+  if (activeMirror) {
+    return [activeMirror, ...DEFAULT_MIRRORS.filter((m) => m !== activeMirror)];
+  }
+  return [...DEFAULT_MIRRORS];
+}
+
+/**
+ * Resolve an offline bundle directory if:
+ *   1. --local-dir <dir> or GEP_ICONS_LOCAL_DIR was explicitly provided, OR
+ *   2. gep-icons.js is sitting inside an extracted offline zip bundle (./icons.json + ./icons/ next to script).
+ */
+function resolveLocalBundle(explicitDir) {
+  const rawExplicit = explicitDir || process.env.GEP_ICONS_LOCAL_DIR;
+  if (rawExplicit) {
+    const base = path.resolve(rawExplicit);
+    const layouts = [
+      { iconsJson: path.join(base, "icons.json"), synonymsJson: path.join(base, "synonyms.json"), iconsDir: path.join(base, "icons") },
+      { iconsJson: path.join(base, "assets", "icons.json"), synonymsJson: path.join(base, "src", "taskpane", "synonyms.json"), iconsDir: path.join(base, "assets", "icons") },
+    ];
+    for (const layout of layouts) {
+      if (fs.existsSync(layout.iconsJson) && fs.existsSync(layout.iconsDir)) {
+        return layout;
+      }
+    }
+    die(`Invalid --local-dir "${rawExplicit}": expected icons.json + icons/ (or assets/icons.json + assets/icons/) inside that directory.`);
+  }
+
+  // Auto-detect extracted offline bundle placed next to gep-icons.js
+  const siblingJson = path.join(__dirname, "icons.json");
+  const siblingIconsDir = path.join(__dirname, "icons");
+  if (fs.existsSync(siblingJson) && fs.existsSync(siblingIconsDir)) {
+    return {
+      iconsJson: siblingJson,
+      synonymsJson: path.join(__dirname, "synonyms.json"),
+      iconsDir: siblingIconsDir,
+    };
+  }
+  return null;
+}
+
+/**
+ * Last-resort local repo auto-detection if all remote mirrors are blocked (e.g. air-gapped container with mounted repo).
+ */
+function resolveFallbackRepoBundle() {
+  const repoJson = path.join(__dirname, "..", "assets", "icons.json");
+  const repoIcons = path.join(__dirname, "..", "assets", "icons");
+  if (fs.existsSync(repoJson) && fs.existsSync(repoIcons)) {
+    return {
+      iconsJson: repoJson,
+      synonymsJson: path.join(__dirname, "..", "src", "taskpane", "synonyms.json"),
+      iconsDir: repoIcons,
+    };
+  }
+  return null;
 }
 
 function getCacheDir() {
@@ -76,9 +146,46 @@ function getCacheDir() {
   return os.tmpdir();
 }
 
-async function fetchJsonWithCache(url, filename, { refresh = false, verbose = false, optional = false } = {}) {
+async function fetchFromMirrors(relPath, { verbose = false } = {}) {
+  if (typeof fetch !== "function") {
+    die("Node 18+ with built-in global fetch is required. Current Node: " + process.version);
+  }
+  const mirrors = getMirrorList();
+  const errors = [];
+
+  for (const base of mirrors) {
+    const url = `${base}/${relPath}`;
+    try {
+      if (verbose) process.stderr.write(`[net] Trying ${url}\n`);
+      const res = await fetch(url, { headers: { "User-Agent": `gep-icons-cli/${VERSION}` } });
+      if (!res.ok) {
+        errors.push(`${url} -> HTTP ${res.status}`);
+        continue;
+      }
+      const text = await res.text();
+      if (activeMirror !== base) {
+        if (verbose && activeMirror !== null) {
+          process.stderr.write(`[net] Switched active mirror to ${base}\n`);
+        } else if (verbose && base !== DEFAULT_MIRRORS[0]) {
+          process.stderr.write(`[net] Connected via fallback mirror ${base}\n`);
+        }
+        activeMirror = base;
+      }
+      return text;
+    } catch (err) {
+      errors.push(`${url} -> ${err.message}`);
+    }
+  }
+
+  const errSummary = errors.join("; ");
+  throw new Error(
+    `All mirrors failed (${errSummary}). If running in a restricted sandbox (e.g. claude.ai), allowlist yash-jadhav-gd.github.io or cdn.jsdelivr.net, or upload gep-icons-minimal.zip and run offline.`
+  );
+}
+
+async function fetchJsonWithCache(relPath, cacheFilename, { refresh = false, verbose = false, optional = false } = {}) {
   const cacheDir = getCacheDir();
-  const cacheFile = path.join(cacheDir, filename);
+  const cacheFile = path.join(cacheDir, cacheFilename);
 
   if (!refresh && fs.existsSync(cacheFile)) {
     try {
@@ -92,38 +199,26 @@ async function fetchJsonWithCache(url, filename, { refresh = false, verbose = fa
         }
         return parsed;
       }
-    } catch (_) {
-      // Corrupt cache; fall through to re-fetch
-    }
-  }
-
-  if (typeof fetch !== "function") {
-    die("Node 18+ with built-in global fetch is required. Current Node: " + process.version);
+    } catch (_) {}
   }
 
   try {
-    if (verbose) process.stderr.write(`[cache] Fetching ${url}\n`);
-    const res = await fetch(url, { headers: { "User-Agent": `gep-icons-cli/${VERSION}` } });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status} ${res.statusText} from ${url}`);
-    }
-    const text = await res.text();
+    const text = await fetchFromMirrors(relPath, { verbose });
     const parsed = JSON.parse(text);
     try {
       fs.writeFileSync(cacheFile, text, "utf8");
     } catch (_) {}
     return parsed;
   } catch (err) {
-    // Graceful offline fallback to stale cache if available
     if (fs.existsSync(cacheFile)) {
       try {
         const parsed = JSON.parse(fs.readFileSync(cacheFile, "utf8"));
-        process.stderr.write(`Warning: Network fetch failed (${err.message}); using stale cached ${filename}.\n`);
+        process.stderr.write(`Warning: Network fetch failed; using stale cached ${cacheFilename}.\n`);
         return parsed;
       } catch (_) {}
     }
     if (optional) return null;
-    die(`Failed to fetch ${url}: ${err.message}`);
+    throw err;
   }
 }
 
@@ -212,7 +307,6 @@ function searchIcons(icons, rawQuery, { source = "both", limit = 10, synonymClus
 
     const isExt = icon.source === "external";
 
-    // Prevent prefix-only collisions on 3rd-party Brand/Letter/Number/Zodiac icons
     if (isExt && /^(brand|letter|number|zodiac)\s/i.test(labelLow)) {
       if (!queryTokens.some((qt) => labelTokens.includes(qt))) continue;
     }
@@ -255,17 +349,14 @@ function searchIcons(icons, rawQuery, { source = "both", limit = 10, synonymClus
 
     if (termMatches === 0 && synOnlyMatches === 0) continue;
 
-    // Require all query concepts (via literal or synonym) when searching multi-word queries,
-    // or heavily penalize partial matches
     const covered = termMatches + synOnlyMatches;
     if (covered < queryStems.length) {
       if (isExt) continue;
       score *= 0.35 * (covered / queryStems.length);
     }
 
-    // Exact full-label identity & phrase boosts
     if (termMatches === queryStems.length) {
-      score += 45; // Direct literal coverage tier floor
+      score += 45;
       const allInLabel = queryStems.every((qs) => labelStems.some((ls) => ls === qs || (qs.length >= 3 && ls.startsWith(qs))));
       if (allInLabel) {
         score += 40;
@@ -278,12 +369,10 @@ function searchIcons(icons, rawQuery, { source = "both", limit = 10, synonymClus
       }
     }
 
-    // Demote unrequested Off / Slash / Failed / Broken / Brand icons
     if (!hasModQuery && /\b(off|slash|disabled|failed|broken|damaged)\b|^(brand|letter|number|zodiac)\s/i.test(labelLow)) {
       score -= 45;
     }
 
-    // Prefer GEP Minimal corporate style when searching both
     if (!isExt) {
       score += 18;
     }
@@ -295,7 +384,6 @@ function searchIcons(icons, rawQuery, { source = "both", limit = 10, synonymClus
 
   scored.sort((a, b) => b.score - a.score);
 
-  // Deduplicate External Lg/Md/Sm size duplicates unless size was queried
   const requestedSizeMod = queryTokens.some((t) => ["lg", "md", "sm", "xs", "xl", "small", "large"].includes(t));
   const seen = new Set();
   const out = [];
@@ -332,20 +420,17 @@ function transformSvg(svgText, { color = null, size = null } = {}) {
   let out = svgText;
 
   if (color) {
-    // 1. Replace fill="..." and stroke="..." where value is NOT "none" and NOT a url(...) paint server
     out = out.replace(/\b(fill|stroke)="([^"]*)"/gi, (full, attr, val) => {
       const v = val.trim().toLowerCase();
       if (!v || v === "none" || v === "transparent" || v.startsWith("url(")) return full;
       return `${attr}="${color}"`;
     });
-    // 2. Replace CSS <style> or inline style fill:#... / stroke:#... (preserving "none")
     out = out.replace(/\b(fill|stroke)(\s*:\s*)(#[0-9a-fA-F]{3,8}|currentColor\b)/gi, (_full, prop, sep) => {
       return `${prop}${sep}${color}`;
     });
   }
 
   if (size) {
-    // Match root <svg ...> tag across single or multiple lines; update or inject width & height
     out = out.replace(/<svg\b([\s\S]*?)>/i, (_full, attrs) => {
       let updated = attrs;
       const hasWidth = /\bwidth\s*=\s*"[^"]*"/i.test(updated);
@@ -379,22 +464,18 @@ function resolveIcon(icons, target, { source = "both", synonymClusters = null } 
 
   const pool = icons.filter((ic) => passesSource(ic, source));
 
-  // 1. Exact file match
   const byFile = pool.find((ic) => String(ic.file || "").toLowerCase() === qLow || String(ic.file || "").toLowerCase() === qWithSvg);
   if (byFile) return { chosen: byFile, alternatives: [], exact: "file" };
 
-  // 2. Exact id match
   const byId = pool.find((ic) => String(ic.id || "").toLowerCase() === qLow);
   if (byId) return { chosen: byId, alternatives: [], exact: "id" };
 
-  // 3. Exact label match (prefer GEP Minimal over External if both exist)
   const labelHits = pool.filter((ic) => String(ic.label || "").toLowerCase() === qLow);
   if (labelHits.length > 0) {
     labelHits.sort((a, b) => (a.source === "external" ? 1 : 0) - (b.source === "external" ? 1 : 0));
     return { chosen: labelHits[0], alternatives: labelHits.slice(1, 4), exact: "label" };
   }
 
-  // 4. Top search match
   const matches = searchIcons(icons, q, { source, limit: 5, synonymClusters });
   if (matches.length === 0) {
     die(`No icon matched "${q}" (source: ${source}). Run: node gep-icons.js search "<keyword>" first.`);
@@ -410,6 +491,7 @@ function parseArgs(argv) {
     output: null,
     color: null,
     size: null,
+    localDir: null,
     json: false,
     refresh: false,
     verbose: false,
@@ -429,6 +511,10 @@ function parseArgs(argv) {
       opts.refresh = true;
     } else if (arg === "--verbose") {
       opts.verbose = true;
+    } else if (arg === "--local-dir") {
+      const val = argv[++i];
+      if (!val) die("Missing directory path after --local-dir.");
+      opts.localDir = val;
     } else if (arg === "--limit") {
       const val = argv[++i];
       const n = Number(val);
@@ -463,6 +549,40 @@ function parseArgs(argv) {
   return { positional, opts };
 }
 
+async function loadCatalog(opts) {
+  let localBundle = resolveLocalBundle(opts.localDir);
+  if (localBundle) {
+    if (opts.verbose) process.stderr.write(`[local] Reading offline bundle from ${localBundle.iconsJson}\n`);
+    const icons = JSON.parse(fs.readFileSync(localBundle.iconsJson, "utf8"));
+    const synonymClusters =
+      localBundle.synonymsJson && fs.existsSync(localBundle.synonymsJson)
+        ? JSON.parse(fs.readFileSync(localBundle.synonymsJson, "utf8"))
+        : null;
+    return { icons, synonymClusters, localBundle };
+  }
+
+  try {
+    const [icons, synonymClusters] = await Promise.all([
+      fetchJsonWithCache("assets/icons.json", "icons.json", { refresh: opts.refresh, verbose: opts.verbose }),
+      fetchJsonWithCache("src/taskpane/synonyms.json", "synonyms.json", { refresh: opts.refresh, verbose: opts.verbose, optional: true }),
+    ]);
+    return { icons, synonymClusters, localBundle: null };
+  } catch (netErr) {
+    // Last-resort fallback if running inside a mounted local checkout without network
+    const repoBundle = resolveFallbackRepoBundle();
+    if (repoBundle) {
+      if (opts.verbose) process.stderr.write(`[local] Network blocked; falling back to local repo assets\n`);
+      const icons = JSON.parse(fs.readFileSync(repoBundle.iconsJson, "utf8"));
+      const synonymClusters =
+        repoBundle.synonymsJson && fs.existsSync(repoBundle.synonymsJson)
+          ? JSON.parse(fs.readFileSync(repoBundle.synonymsJson, "utf8"))
+          : null;
+      return { icons, synonymClusters, localBundle: repoBundle };
+    }
+    die(netErr.message);
+  }
+}
+
 async function main() {
   const { positional, opts } = parseArgs(process.argv.slice(2));
 
@@ -485,10 +605,7 @@ async function main() {
     die(`Missing argument for "${cmd}". Example: node gep-icons.js ${cmd} "supplier"`);
   }
 
-  const [icons, synonymClusters] = await Promise.all([
-    fetchJsonWithCache(ICONS_URL, "icons.json", { refresh: opts.refresh, verbose: opts.verbose }),
-    fetchJsonWithCache(SYNONYMS_URL, "synonyms.json", { refresh: opts.refresh, verbose: opts.verbose, optional: true }),
-  ]);
+  const { icons, synonymClusters, localBundle } = await loadCatalog(opts);
 
   if (cmd === "search") {
     const matches = searchIcons(icons, targetArg, {
@@ -534,16 +651,19 @@ async function main() {
       process.stderr.write(`Alternatives: ${altText}\n`);
     }
 
-    const svgUrl = `${SVG_BASE_URL}/${encodeURIComponent(chosen.file)}`;
     let svgText;
-    try {
-      const res = await fetch(svgUrl, { headers: { "User-Agent": `gep-icons-cli/${VERSION}` } });
-      if (!res.ok) {
-        die(`Failed to download SVG from ${svgUrl} (HTTP ${res.status}).`);
+    if (localBundle) {
+      const localSvgPath = path.join(localBundle.iconsDir, chosen.file);
+      if (!fs.existsSync(localSvgPath)) {
+        die(`SVG "${chosen.file}" not found in offline bundle (${localBundle.iconsDir}).`);
       }
-      svgText = await res.text();
-    } catch (err) {
-      die(`Network error downloading SVG ${svgUrl}: ${err.message}`);
+      svgText = fs.readFileSync(localSvgPath, "utf8");
+    } else {
+      try {
+        svgText = await fetchFromMirrors(`assets/icons/${encodeURIComponent(chosen.file)}`, { verbose: opts.verbose });
+      } catch (err) {
+        die(`Failed to download SVG "${chosen.file}": ${err.message}`);
+      }
     }
 
     const finalSvg = transformSvg(svgText, { color: opts.color, size: opts.size });

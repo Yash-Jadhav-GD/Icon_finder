@@ -1,6 +1,8 @@
-# GEP Icon Finder — Agent Kit
+# GEP Icon Finder — Agent Kit (`v1.1.0`)
 
-Give **Claude Code**, **OpenAI Codex**, **Cursor**, or any AI coding agent instant access to **6,999 SVG icons** (1,477 GEP Minimal brand icons + 5,522 Tabler icons) straight from GitHub Pages (`https://yash-jadhav-gd.github.io/Icon_finder/`)—**no repo cloning, no `npm install`, and no API keys**.
+Give **Claude Code**, **OpenAI Codex**, **Cursor**, or **`claude.ai` / ChatGPT sandboxes** instant access to **6,999 SVG icons** (1,477 GEP Minimal brand icons + 5,522 Tabler icons)—**no repo cloning, no `npm install`, and no API keys**.
+
+`gep-icons.js` (`v1.1.0`) automatically fails over across **3 public mirrors** (`yash-jadhav-gd.github.io` → `cdn.jsdelivr.net` → `raw.githubusercontent.com`) and also supports **100% offline mode** via `gep-icons-minimal.zip` / `--local-dir`.
 
 ---
 
@@ -8,19 +10,30 @@ Give **Claude Code**, **OpenAI Codex**, **Cursor**, or any AI coding agent insta
 
 ### Windows (PowerShell)
 ```text
-Use the GEP Icon Finder CLI (Node 18+, zero dependencies) to search and download SVG icons. Run: `Invoke-WebRequest -UseBasicParsing "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js" -OutFile "$env:TEMP\gep-icons.js"`, then search with `node "$env:TEMP\gep-icons.js" search "<keyword>" --source gep --limit 5` and download/recolor/resize with `node "$env:TEMP\gep-icons.js" get <exact-file> -o <output.svg> --color "#0052CC" --size 48`. Rules: (1) Always search first and use an exact `file` from results—never invent SVG paths. (2) Use ONE icon source per design: prefer `--source gep` (60x60 GEP Minimal); use `--source external` (24x24 Tabler) only if GEP has no match, and never mix them in the same layout.
+Use the GEP Icon Finder CLI (Node 18+, zero dependencies) to search and download SVG icons. Run: `try { Invoke-WebRequest -UseBasicParsing "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js" -OutFile "$env:TEMP\gep-icons.js" } catch { Invoke-WebRequest -UseBasicParsing "https://cdn.jsdelivr.net/gh/Yash-Jadhav-GD/Icon_finder@main/agent-kit/gep-icons.js" -OutFile "$env:TEMP\gep-icons.js" }`, then search with `node "$env:TEMP\gep-icons.js" search "<keyword>" --source gep --limit 5` and download/recolor/resize with `node "$env:TEMP\gep-icons.js" get <exact-file> -o <output.svg> --color "#0052CC" --size 48`. Rules: (1) Always search first and use an exact `file` from results—never invent SVG paths. (2) Use ONE icon source per design: prefer `--source gep` (60x60 GEP Minimal); use `--source external` (24x24 Tabler) only if GEP has no match, and never mix them in the same layout.
 ```
 
-### macOS / Linux
+### macOS / Linux / Cloud Sandboxes (`claude.ai`, Codex)
 ```text
-Use the GEP Icon Finder CLI (Node 18+, zero dependencies) to search and download SVG icons. Run: `curl -fsSL "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js" -o /tmp/gep-icons.js`, then search with `node /tmp/gep-icons.js search "<keyword>" --source gep --limit 5` and download/recolor/resize with `node /tmp/gep-icons.js get <exact-file> -o <output.svg> --color "#0052CC" --size 48`. Rules: (1) Always search first and use an exact `file` from results—never invent SVG paths. (2) Use ONE icon source per design: prefer `--source gep` (60x60 GEP Minimal); use `--source external` (24x24 Tabler) only if GEP has no match, and never mix them in the same layout.
+Use the GEP Icon Finder CLI (Node 18+, zero dependencies) to search and download SVG icons. Run: `(curl -fsSL "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js" -o /tmp/gep-icons.js || curl -fsSL "https://cdn.jsdelivr.net/gh/Yash-Jadhav-GD/Icon_finder@main/agent-kit/gep-icons.js" -o /tmp/gep-icons.js || curl -fsSL "https://raw.githubusercontent.com/Yash-Jadhav-GD/Icon_finder/main/agent-kit/gep-icons.js" -o /tmp/gep-icons.js)`, then search with `node /tmp/gep-icons.js search "<keyword>" --source gep --limit 5` and download/recolor/resize with `node /tmp/gep-icons.js get <exact-file> -o <output.svg> --color "#0052CC" --size 48`. Rules: (1) Always search first and use an exact `file` from results—never invent SVG paths. (2) Use ONE icon source per design: prefer `--source gep` (60x60 GEP Minimal); use `--source external` (24x24 Tabler) only if GEP has no match, and never mix them in the same layout.
 ```
 
 ---
 
-## Primary CLI Quickstart (`gep-icons.js`)
+## Locked-Down `claude.ai` / Air-Gapped Cloud Sandboxes (`HTTP 403` Fix)
 
-Requires only **Node 18+** (works on Windows PowerShell, macOS, and Linux; caches `icons.json` for 24h in `~/.cache/gep-icons`).
+If `claude.ai`'s cloud container blocks outbound shell connections (`403`):
+
+1. **Automatic CDN Failover:** Use the macOS/Linux prompt above—if `yash-jadhav-gd.github.io` is blocked, it automatically falls back to **`cdn.jsdelivr.net`** and **`raw.githubusercontent.com`**.
+2. **Or Zero-Network Upload (`gep-icons-minimal.zip`):** If your `claude.ai` Team/Enterprise workspace blocks all external domains, drag and drop [`gep-icons-minimal.zip`](./gep-icons-minimal.zip) (all 1,477 GEP Minimal SVGs + `gep-icons.js` + `SKILL.md`) into the chat or Claude Project and paste:
+   ```text
+   Unzip the attached `gep-icons-minimal.zip` to `/tmp/gep-icons`, then run `node /tmp/gep-icons/gep-icons.js search "<keyword>" --limit 5` and `node /tmp/gep-icons/gep-icons.js get <exact-file> -o <output.svg> --color "#0052CC" --size 48` (it runs 100% offline from the extracted folder). Always search first and never invent SVG paths.
+   ```
+3. **Or Allowlist in `claude.ai`:** In **Settings → Capabilities → Allowed domains**, add `yash-jadhav-gd.github.io` or `cdn.jsdelivr.net`.
+
+---
+
+## Primary CLI Quickstart (`gep-icons.js`)
 
 ```bash
 # Check CLI version
@@ -34,49 +47,35 @@ node gep-icons.js search "invoice" --source gep --limit 5
 
 # Download, recolor (#HEX or currentColor), and resize (px) in one command
 node gep-icons.js get business-deal-handshake-6b1892.svg -o ./icons/supplier.svg --color "#0052CC" --size 48
-node gep-icons.js get "shield" --source gep -o ./icons/shield.svg --color "#D83B01" --size 64
+
+# Run 100% offline against any local repo checkout or extracted bundle
+node gep-icons.js search "shield" --local-dir /path/to/Icon_finder --source gep
 ```
 
 ---
 
 ## Permanent Agent Setup
 
-### Claude Code
-1. **Install as a global Claude Skill (recommended):**
-   - **macOS / Linux:**
-     ```bash
-     mkdir -p ~/.claude/skills/gep-icons
-     curl -fsSL "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/SKILL.md" -o ~/.claude/skills/gep-icons/SKILL.md
-     curl -fsSL "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js" -o ~/.claude/skills/gep-icons/gep-icons.js
-     ```
-   - **Windows PowerShell:**
-     ```powershell
-     New-Item -ItemType Directory -Force "$HOME\.claude\skills\gep-icons" | Out-Null
-     Invoke-WebRequest -UseBasicParsing "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/SKILL.md" -OutFile "$HOME\.claude\skills\gep-icons\SKILL.md"
-     Invoke-WebRequest -UseBasicParsing "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js" -OutFile "$HOME\.claude\skills\gep-icons\gep-icons.js"
-     ```
-2. **Or append to `CLAUDE.md`:** Append the contents of [`CLAUDE.md`](./CLAUDE.md) to your project `./CLAUDE.md` or global `~/.claude/CLAUDE.md`.
+### Claude Code (Terminal CLI)
+- **macOS / Linux:**
+  ```bash
+  mkdir -p ~/.claude/skills/gep-icons
+  curl -fsSL "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/SKILL.md" -o ~/.claude/skills/gep-icons/SKILL.md
+  curl -fsSL "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js" -o ~/.claude/skills/gep-icons/gep-icons.js
+  ```
+- **Windows PowerShell:**
+  ```powershell
+  New-Item -ItemType Directory -Force "$HOME\.claude\skills\gep-icons" | Out-Null
+  Invoke-WebRequest -UseBasicParsing "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/SKILL.md" -OutFile "$HOME\.claude\skills\gep-icons\SKILL.md"
+  Invoke-WebRequest -UseBasicParsing "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js" -OutFile "$HOME\.claude\skills\gep-icons\gep-icons.js"
+  ```
+- **Or append to `CLAUDE.md`:** Append [`CLAUDE.md`](./CLAUDE.md) to `./CLAUDE.md` or `~/.claude/CLAUDE.md`.
 
 ### OpenAI Codex
-- **Global or project `AGENTS.md`:** Append [`AGENTS.md`](./AGENTS.md) to `~/.codex/AGENTS.md` or your repository's `./AGENTS.md`:
-  - **macOS / Linux:**
-    ```bash
-    curl -fsSL "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/AGENTS.md" >> AGENTS.md
-    ```
-  - **Windows PowerShell:**
-    ```powershell
-    (Invoke-WebRequest -UseBasicParsing "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/AGENTS.md").Content | Add-Content -Encoding UTF8 AGENTS.md
-    ```
-- **Or install as a Codex Skill:** Save `SKILL.md` to `~/.codex/skills/gep-icons/SKILL.md`.
+- Append [`AGENTS.md`](./AGENTS.md) to `~/.codex/AGENTS.md` or your project's `./AGENTS.md`, or install `SKILL.md` at `~/.codex/skills/gep-icons/SKILL.md`.
 
 ### Cursor
-- Save [`AGENTS.md`](./AGENTS.md) to your workspace root as `AGENTS.md` (supported natively by Cursor), or copy it to `.cursor/rules/gep-icons.mdc`.
-
----
-
-## Fallback (macOS / Linux / Git Bash only — No Node)
-
-See the bottom section of [`SKILL.md`](./SKILL.md) / [`AGENTS.md`](./AGENTS.md) for `curl` + `jq`/`grep` + `sed` recolor recipes on Unix environments without Node 18+. *(Note: Windows PowerShell 5.1 aliases `curl` to `Invoke-WebRequest` and lacks `jq`/`sed`—always use `gep-icons.js` on Windows.)*
+- Copy [`AGENTS.md`](./AGENTS.md) to your workspace root as `AGENTS.md` or `.cursor/rules/gep-icons.mdc`.
 
 ---
 

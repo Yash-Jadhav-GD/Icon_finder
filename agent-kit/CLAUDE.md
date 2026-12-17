@@ -1,12 +1,13 @@
 # GEP Icon Finder — AI Agent Instructions
 
-Use the public **GEP Icon Finder** catalog hosted on GitHub Pages whenever you need clean vector SVG icons for PowerPoint decks, web apps, dashboards, diagrams, or documentation—no cloning and no API keys required.
+Use the public **GEP Icon Finder** catalog whenever you need clean vector SVG icons for PowerPoint decks, web apps, dashboards, diagrams, or documentation—no cloning and no API keys required.
 
-- **Base URL:** `https://yash-jadhav-gd.github.io/Icon_finder`
-- **Node 18+ CLI URL:** `https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js`
-- **Catalog JSON (`6,999` icons):** `https://yash-jadhav-gd.github.io/Icon_finder/assets/icons.json`
-- **Global Synonyms JSON:** `https://yash-jadhav-gd.github.io/Icon_finder/src/taskpane/synonyms.json`
-- **SVG Endpoint:** `https://yash-jadhav-gd.github.io/Icon_finder/assets/icons/<file>`
+- **Primary URL (GitHub Pages):** `https://yash-jadhav-gd.github.io/Icon_finder`
+- **Mirror 1 (jsDelivr CDN):** `https://cdn.jsdelivr.net/gh/Yash-Jadhav-GD/Icon_finder@main`
+- **Mirror 2 (GitHub Raw):** `https://raw.githubusercontent.com/Yash-Jadhav-GD/Icon_finder/main`
+- **CLI Path:** `<base>/agent-kit/gep-icons.js`
+- **Catalog JSON (`6,999` icons):** `<base>/assets/icons.json`
+- **SVG Endpoint:** `<base>/assets/icons/<file>`
 
 ## Mandatory Rules
 
@@ -17,7 +18,7 @@ Use the public **GEP Icon Finder** catalog hosted on GitHub Pages whenever you n
 
 Each entry in `icons.json` is an object with:
 - `file` (`string`): Exact SVG filename under `/assets/icons/<file>`.
-- `label` (`string`): Human-readable icon name (e.g., `"Partnership Handshake"`, `"Linked Invoice"`).
+- `label` (`string`): Human-readable icon name (e.g., `"Partnership Handshake"`, `"Financial Invoice"`).
 - `aliases` (`string[]`): Per-icon synonyms and alternative names (e.g., `["vendor agreement", "strategic alliance"]`).
 - `tags` (`string[]`): Domain keywords & enterprise acronyms (`po`, `rfq`, `clm`, `esg`, `kyc`, `ap`, `srm`, `wms`, `tms`, `bom`, `roi`, `tco`).
 - `category` / `subCategory` (`string`): Functional taxonomy (`subCategory` on GEP Minimal icons).
@@ -25,27 +26,34 @@ Each entry in `icons.json` is an object with:
 
 ---
 
-## Primary Workflow — Zero-Dependency Node 18+ CLI (`gep-icons.js`)
+## Primary Workflow — Zero-Dependency Node 18+ CLI (`gep-icons.js` v1.1+)
 
-`gep-icons.js` uses only Node 18+ built-ins (`fetch`, `fs`, `path`, `os`), caches `icons.json` for 24 hours in `~/.cache/gep-icons`, ranks GEP Minimal icons first by default (`--source both`), and works identically on **Windows PowerShell**, **macOS**, and **Linux** without `jq`, `sed`, or `curl`.
+`gep-icons.js` uses only Node 18+ built-ins (`fetch`, `fs`, `path`, `os`), caches `icons.json` for 24 hours in `~/.cache/gep-icons`, automatically fails over across **GitHub Pages → jsDelivr CDN → GitHub Raw** if a cloud sandbox blocks a host, supports **100% offline `--local-dir` / extracted zip mode**, and works on **Windows PowerShell**, **macOS**, and **Linux** without `jq`, `sed`, or `curl`.
 
-### 1. Bootstrap the CLI Once (Cross-Platform)
+### 1. Bootstrap the CLI Once (With Automatic Mirror Failover)
 
-**macOS / Linux:**
+**macOS / Linux / Cloud Agent Containers (`claude.ai`, Codex):**
 ```bash
-curl -fsSL "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js" -o gep-icons.js
-node gep-icons.js --version
+(curl -fsSL "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js" -o /tmp/gep-icons.js \
+  || curl -fsSL "https://cdn.jsdelivr.net/gh/Yash-Jadhav-GD/Icon_finder@main/agent-kit/gep-icons.js" -o /tmp/gep-icons.js \
+  || curl -fsSL "https://raw.githubusercontent.com/Yash-Jadhav-GD/Icon_finder/main/agent-kit/gep-icons.js" -o /tmp/gep-icons.js)
+node /tmp/gep-icons.js --version
 ```
 
 **Windows PowerShell:**
 ```powershell
-Invoke-WebRequest -UseBasicParsing "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js" -OutFile gep-icons.js
-node gep-icons.js --version
+Invoke-WebRequest -UseBasicParsing "https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js" -OutFile "$env:TEMP\gep-icons.js"
+node "$env:TEMP\gep-icons.js" --version
 ```
 
-*(Universal Node one-liner on any OS):*
+**Air-Gapped / Zero-Network Sandbox (`gep-icons-minimal.zip` uploaded or local repo mounted):**
 ```bash
-node -e "fetch('https://yash-jadhav-gd.github.io/Icon_finder/agent-kit/gep-icons.js').then(r=>r.text()).then(t=>require('fs').writeFileSync('gep-icons.js',t))"
+# If gep-icons-minimal.zip was attached to the session, unzip and run (auto-detects sibling icons.json + icons/):
+unzip -q gep-icons-minimal.zip -d /tmp/gep-icons
+node /tmp/gep-icons/gep-icons.js search "supplier" --limit 5
+
+# Or point --local-dir at any mounted Icon_finder repo or extracted bundle:
+node gep-icons.js search "supplier" --local-dir /path/to/Icon_finder --source gep
 ```
 
 ### 2. Search, Download, Recolor & Resize
@@ -91,8 +99,12 @@ node gep-icons.js get "Robot Assistant" --source gep -o ./icons/ai-agent.svg --c
 > **Windows Note:** In Windows PowerShell 5.1, `curl` is an alias for `Invoke-WebRequest`, and `jq`/`sed` are not installed by default, so the recipes below **will not work in PowerShell**. Always use `node gep-icons.js` on Windows, and use `node gep-icons.js get --size N` whenever resizing SVGs.
 
 ```bash
-# 1. Fetch & cache icons.json in /tmp once per session
-[ -s /tmp/gep-icons.json ] || curl -fsSL "https://yash-jadhav-gd.github.io/Icon_finder/assets/icons.json" -o /tmp/gep-icons.json
+# 1. Fetch & cache icons.json in /tmp once per session (cascades across 3 mirrors)
+[ -s /tmp/gep-icons.json ] || (
+  curl -fsSL "https://yash-jadhav-gd.github.io/Icon_finder/assets/icons.json" -o /tmp/gep-icons.json \
+  || curl -fsSL "https://cdn.jsdelivr.net/gh/Yash-Jadhav-GD/Icon_finder@main/assets/icons.json" -o /tmp/gep-icons.json \
+  || curl -fsSL "https://raw.githubusercontent.com/Yash-Jadhav-GD/Icon_finder/main/assets/icons.json" -o /tmp/gep-icons.json
+)
 
 # 2a. Search with jq across label, aliases (synonyms), subCategory, and tags (GEP Minimal only)
 jq -r --arg q "supplier" '
@@ -108,9 +120,11 @@ jq -r --arg q "supplier" '
 # 2b. Search fallback with sed + grep if jq is unavailable (icons.json is single-line minified!)
 sed 's/},{/}\n{/g' /tmp/gep-icons.json | grep -i "invoice" | head -n 8
 
-# 3. Download exact SVG filename returned by search
+# 3. Download exact SVG filename returned by search (with mirror failover)
 FILE="business-deal-handshake-6b1892.svg"
-curl -fsSL "https://yash-jadhav-gd.github.io/Icon_finder/assets/icons/$FILE" -o "./$FILE"
+(curl -fsSL "https://yash-jadhav-gd.github.io/Icon_finder/assets/icons/$FILE" -o "./$FILE" \
+  || curl -fsSL "https://cdn.jsdelivr.net/gh/Yash-Jadhav-GD/Icon_finder@main/assets/icons/$FILE" -o "./$FILE" \
+  || curl -fsSL "https://raw.githubusercontent.com/Yash-Jadhav-GD/Icon_finder/main/assets/icons/$FILE" -o "./$FILE")
 
 # 4. Safe recolor with sed (replaces #hex / currentColor while preserving fill="none" and stroke="none")
 sed -E 's/(fill|stroke)="(#[^"]+|currentColor)"/\1="#0052CC"/g; s/(fill|stroke):[[:space:]]*#[0-9A-Fa-f]{3,8}/\1:#0052CC/g' "./$FILE" > "./recolored-$FILE"
